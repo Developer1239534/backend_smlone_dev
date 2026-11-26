@@ -144,15 +144,17 @@ router.post('/login', async (req, res) => {
     let userRole = 'cro';
     let userStatus = 'active';
     let userAccessCoin = false;
+    let userAccessSmloneMgmt = false;
     try {
       const uRes = await db.query(
-        'SELECT role, status, access_coin_reward FROM admin_users WHERE email = $1 OR LOWER(email) = LOWER($1) LIMIT 1',
+        'SELECT role, status, access_coin_reward, access_smlone_management FROM admin_users WHERE email = $1 OR LOWER(email) = LOWER($1) LIMIT 1',
         [admin.Nama]
       );
       if (uRes.rows.length > 0) {
         userRole = uRes.rows[0].role || 'cro';
         userStatus = uRes.rows[0].status || 'active';
         userAccessCoin = Boolean(uRes.rows[0].access_coin_reward);
+        userAccessSmloneMgmt = Boolean(uRes.rows[0].access_smlone_management);
       }
     } catch (_) {}
 
@@ -165,7 +167,8 @@ router.post('/login', async (req, res) => {
         email: admin.Nama,
         role: userRole,
         status: userStatus,
-        access_coin_reward: userAccessCoin
+        access_coin_reward: userAccessCoin,
+        access_smlone_management: userAccessSmloneMgmt
       }
     });
   } catch (error) {

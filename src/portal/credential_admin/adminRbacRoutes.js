@@ -72,18 +72,39 @@ async function ensureAdminTables() {
         role VARCHAR(50) NOT NULL DEFAULT 'pending',
         status VARCHAR(20) NOT NULL DEFAULT 'pending',
         access_coin_reward TINYINT(1) DEFAULT 0,
+        access_smlone_management TINYINT(1) DEFAULT 0,
+        access_redeem TINYINT(1) DEFAULT 0,
+        access_wallet TINYINT(1) DEFAULT 0,
+        access_streak TINYINT(1) DEFAULT 0,
+        access_reward TINYINT(1) DEFAULT 0,
+        access_transaction TINYINT(1) DEFAULT 0,
+        access_real_stage TINYINT(1) DEFAULT 0,
+        access_happiness_survey TINYINT(1) DEFAULT 0,
+        access_berita_admin TINYINT(1) DEFAULT 0,
+        access_profile TINYINT(1) DEFAULT 1,
+        access_referral TINYINT(1) DEFAULT 1,
+        access_ticketing TINYINT(1) DEFAULT 1,
+        access_password_audit TINYINT(1) DEFAULT 0,
         google_id VARCHAR(255) DEFAULT NULL,
         last_login DATETIME DEFAULT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
       );
     `);
-    try {
-      await db.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS access_coin_reward TINYINT(1) DEFAULT 0`);
-    } catch (_) {}
-    try {
-      await db.query(`ALTER TABLE credential_admin ADD COLUMN IF NOT EXISTS access_coin_reward TINYINT(1) DEFAULT 0`);
-    } catch (_) {}
+    const cols = [
+      'access_coin_reward', 'access_smlone_management',
+      'access_redeem', 'access_wallet', 'access_streak', 'access_reward', 'access_transaction',
+      'access_real_stage', 'access_happiness_survey', 'access_berita_admin',
+      'access_profile', 'access_referral', 'access_ticketing', 'access_password_audit'
+    ];
+    for (const col of cols) {
+      try {
+        await db.query(`ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS ${col} TINYINT(1) DEFAULT 0`);
+      } catch (_) {}
+      try {
+        await db.query(`ALTER TABLE credential_admin ADD COLUMN IF NOT EXISTS ${col} TINYINT(1) DEFAULT 0`);
+      } catch (_) {}
+    }
   } catch (err) {
     console.error('[Admin RBAC] Ensure table error:', err.message);
   }
@@ -267,7 +288,7 @@ router.post('/auth/google', async (req, res) => {
 
     // Cek apakah akun sudah terdaftar
     const existingRes = await db.query(
-      'SELECT id, email, name, avatar, role, status, access_coin_reward, google_id, created_at, updated_at FROM admin_users WHERE email = $1 OR LOWER(email) = LOWER($1) LIMIT 1',
+      'SELECT id, email, name, avatar, role, status, access_coin_reward, access_smlone_management, google_id, created_at, updated_at FROM admin_users WHERE email = $1 OR LOWER(email) = LOWER($1) LIMIT 1',
       [cleanEmail]
     );
 
@@ -280,15 +301,16 @@ router.post('/auth/google', async (req, res) => {
       const initialRole = isSuper ? 'superadmin' : 'pending';
       const initialStatus = isSuper ? 'active' : 'pending';
       const initialCoinAccess = isSuper ? 1 : 0;
+      const initialSmloneMgmtAccess = isSuper ? 1 : 0;
 
       await db.query(
-        `INSERT INTO admin_users (email, name, avatar, role, status, access_coin_reward, google_id, last_login)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
-        [cleanEmail, finalName, finalAvatar, initialRole, initialStatus, initialCoinAccess, finalGoogleId]
+        `INSERT INTO admin_users (email, name, avatar, role, status, access_coin_reward, access_smlone_management, google_id, last_login)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())`,
+        [cleanEmail, finalName, finalAvatar, initialRole, initialStatus, initialCoinAccess, initialSmloneMgmtAccess, finalGoogleId]
       );
 
       const newRow = await db.query(
-        'SELECT id, email, name, avatar, role, status, access_coin_reward, google_id, created_at, updated_at FROM admin_users WHERE email = $1 LIMIT 1',
+        'SELECT id, email, name, avatar, role, status, access_coin_reward, access_smlone_management, google_id, created_at, updated_at FROM admin_users WHERE email = $1 LIMIT 1',
         [cleanEmail]
       );
       admin = newRow.rows[0];
@@ -296,16 +318,17 @@ router.post('/auth/google', async (req, res) => {
       // Sinkronisasi ke credential_admin jika belum ada
       try {
         await db.query(
-          `INSERT INTO credential_admin ("Nama", "Password", email, name, avatar, role, status, access_coin_reward)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          `INSERT INTO credential_admin ("Nama", "Password", email, name, avatar, role, status, access_coin_reward, access_smlone_management)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT ("Nama") DO UPDATE SET
              email = EXCLUDED.email,
              name = EXCLUDED.name,
              avatar = EXCLUDED.avatar,
              role = EXCLUDED.role,
              status = EXCLUDED.status,
-             access_coin_reward = EXCLUDED.access_coin_reward`,
-          [cleanEmail, 'GOOGLE_OAUTH_AUTH', cleanEmail, finalName, finalAvatar, initialRole, initialStatus, initialCoinAccess]
+             access_coin_reward = EXCLUDED.access_coin_reward,
+             access_smlone_management = EXCLUDED.access_smlone_management`,
+          [cleanEmail, 'GOOGLE_OAUTH_AUTH', cleanEmail, finalName, finalAvatar, initialRole, initialStatus, initialCoinAccess, initialSmloneMgmtAccess]
         );
       } catch (errSync) {
         console.warn('[Admin RBAC] Sync to credential_admin warning:', errSync.message);
@@ -327,7 +350,7 @@ router.post('/auth/google', async (req, res) => {
 
       // Re-fetch
       const refreshed = await db.query(
-        'SELECT id, email, name, avatar, role, status, access_coin_reward, google_id, created_at, updated_at FROM admin_users WHERE id = $1 LIMIT 1',
+        'SELECT id, email, name, avatar, role, status, access_coin_reward, access_smlone_management, google_id, created_at, updated_at FROM admin_users WHERE id = $1 LIMIT 1',
         [admin.id]
       );
       admin = refreshed.rows[0];
@@ -361,6 +384,7 @@ router.post('/auth/google', async (req, res) => {
         role_title: getRoleTitle(admin.role),
         status: admin.status,
         access_coin_reward: Boolean(admin.access_coin_reward),
+        access_smlone_management: Boolean(admin.access_smlone_management),
         is_pending: isPending,
         created_at: admin.created_at,
         updated_at: admin.updated_at
@@ -386,7 +410,7 @@ router.get('/auth/me', authenticateAdminToken, async (req, res) => {
     const userEmail = req.adminUser.email;
 
     const result = await db.query(
-      'SELECT id, email, name, avatar, role, status, access_coin_reward, google_id, last_login, created_at, updated_at FROM admin_users WHERE id = $1 OR email = $2 LIMIT 1',
+      'SELECT id, email, name, avatar, role, status, access_coin_reward, access_smlone_management, access_redeem, access_wallet, access_streak, access_reward, access_transaction, access_real_stage, access_happiness_survey, access_berita_admin, access_profile, access_referral, access_ticketing, access_password_audit, google_id, last_login, created_at, updated_at FROM admin_users WHERE id = $1 OR email = $2 LIMIT 1',
       [userId, userEmail]
     );
 
@@ -411,6 +435,19 @@ router.get('/auth/me', authenticateAdminToken, async (req, res) => {
         role_title: getRoleTitle(admin.role),
         status: admin.status,
         access_coin_reward: Boolean(admin.access_coin_reward),
+        access_smlone_management: Boolean(admin.access_smlone_management),
+        access_redeem: Boolean(admin.access_redeem),
+        access_wallet: Boolean(admin.access_wallet),
+        access_streak: Boolean(admin.access_streak),
+        access_reward: Boolean(admin.access_reward),
+        access_transaction: Boolean(admin.access_transaction),
+        access_real_stage: Boolean(admin.access_real_stage),
+        access_happiness_survey: Boolean(admin.access_happiness_survey),
+        access_berita_admin: Boolean(admin.access_berita_admin),
+        access_profile: admin.access_profile !== null ? Boolean(admin.access_profile) : true,
+        access_referral: admin.access_referral !== null ? Boolean(admin.access_referral) : true,
+        access_ticketing: admin.access_ticketing !== null ? Boolean(admin.access_ticketing) : true,
+        access_password_audit: Boolean(admin.access_password_audit),
         is_pending:
           admin.status === 'pending' ||
           admin.status === 'suspended' ||
@@ -439,7 +476,7 @@ router.get('/users', requireSuperAdmin, async (req, res) => {
     await ensureAdminTables();
     const { role, status, search } = req.query;
 
-    let query = 'SELECT id, email, name, avatar, role, status, access_coin_reward, google_id, last_login, created_at, updated_at FROM admin_users';
+    let query = 'SELECT id, email, name, avatar, role, status, access_coin_reward, access_smlone_management, access_redeem, access_wallet, access_streak, access_reward, access_transaction, access_real_stage, access_happiness_survey, access_berita_admin, access_profile, access_referral, access_ticketing, access_password_audit, google_id, last_login, created_at, updated_at FROM admin_users';
     const params = [];
     const conds = [];
 
@@ -470,6 +507,19 @@ router.get('/users', requireSuperAdmin, async (req, res) => {
     const enriched = result.rows.map(user => ({
       ...user,
       access_coin_reward: Boolean(user.access_coin_reward),
+      access_smlone_management: Boolean(user.access_smlone_management),
+      access_redeem: Boolean(user.access_redeem),
+      access_wallet: Boolean(user.access_wallet),
+      access_streak: Boolean(user.access_streak),
+      access_reward: Boolean(user.access_reward),
+      access_transaction: Boolean(user.access_transaction),
+      access_real_stage: Boolean(user.access_real_stage),
+      access_happiness_survey: Boolean(user.access_happiness_survey),
+      access_berita_admin: Boolean(user.access_berita_admin),
+      access_profile: user.access_profile !== null ? Boolean(user.access_profile) : true,
+      access_referral: user.access_referral !== null ? Boolean(user.access_referral) : true,
+      access_ticketing: user.access_ticketing !== null ? Boolean(user.access_ticketing) : true,
+      access_password_audit: Boolean(user.access_password_audit),
       role_title: getRoleTitle(user.role),
       is_pending:
         user.status === 'pending' ||
@@ -500,15 +550,20 @@ router.get('/users', requireSuperAdmin, async (req, res) => {
 // -------------------------------------------------------------
 router.patch('/users/:id/role', requireSuperAdmin, async (req, res) => {
   const { id } = req.params;
-  const { role, status, name, access_coin_reward } = req.body || {};
+  const { 
+    role, status, name, 
+    access_coin_reward, access_smlone_management,
+    access_redeem, access_wallet, access_streak, access_reward, access_transaction,
+    access_real_stage, access_happiness_survey, access_berita_admin,
+    access_profile, access_referral, access_ticketing, access_password_audit
+  } = req.body || {};
 
   try {
     await ensureAdminTables();
 
-    // Cari user yang ditargetkan
     const findQuery = /^\d+$/.test(id)
-      ? 'SELECT id, email, name, role, status, access_coin_reward FROM admin_users WHERE id = $1 LIMIT 1'
-      : 'SELECT id, email, name, role, status, access_coin_reward FROM admin_users WHERE email = $1 OR LOWER(email) = LOWER($1) LIMIT 1';
+      ? 'SELECT * FROM admin_users WHERE id = $1 LIMIT 1'
+      : 'SELECT * FROM admin_users WHERE email = $1 OR LOWER(email) = LOWER($1) LIMIT 1';
     
     const findRes = await db.query(findQuery, [/^\d+$/.test(id) ? parseInt(id, 10) : id]);
 
@@ -533,7 +588,6 @@ router.patch('/users/:id/role', requireSuperAdmin, async (req, res) => {
       }
     }
 
-    // Tentukan status baru: jika role diubah ke divisi aktif dan status tidak dinyatakan lain, otomatis 'active'
     let targetStatus = status;
     if (targetStatus === undefined || targetStatus === null) {
       targetStatus = targetUser.status || (normalizedRole === 'pending' ? 'pending' : 'active');
@@ -543,11 +597,31 @@ router.patch('/users/:id/role', requireSuperAdmin, async (req, res) => {
 
     const targetName = name ? String(name).trim() : targetUser.name;
 
-    // Tentukan hak akses modul Koin & Hadiah
-    let targetCoinAccess = targetUser.access_coin_reward !== undefined ? Number(targetUser.access_coin_reward) : 0;
-    if (access_coin_reward !== undefined) {
-      targetCoinAccess = (access_coin_reward === true || access_coin_reward === 1 || access_coin_reward === '1' || access_coin_reward === 'true') ? 1 : 0;
-    }
+    const parseBool = (val, def) => {
+      if (val === undefined || val === null) return def;
+      return (val === true || val === 1 || val === '1' || val === 'true') ? 1 : 0;
+    };
+
+    const hasCoinMaster = access_coin_reward !== undefined ? parseBool(access_coin_reward, 0) : null;
+    const hasMgmtMaster = access_smlone_management !== undefined ? parseBool(access_smlone_management, 0) : null;
+
+    const targetRedeem = parseBool(access_redeem, targetUser.access_redeem !== undefined ? Number(targetUser.access_redeem) : (hasCoinMaster !== null ? hasCoinMaster : 0));
+    const targetWallet = parseBool(access_wallet, targetUser.access_wallet !== undefined ? Number(targetUser.access_wallet) : (hasCoinMaster !== null ? hasCoinMaster : 0));
+    const targetStreak = parseBool(access_streak, targetUser.access_streak !== undefined ? Number(targetUser.access_streak) : (hasCoinMaster !== null ? hasCoinMaster : 0));
+    const targetReward = parseBool(access_reward, targetUser.access_reward !== undefined ? Number(targetUser.access_reward) : (hasCoinMaster !== null ? hasCoinMaster : 0));
+    const targetTransaction = parseBool(access_transaction, targetUser.access_transaction !== undefined ? Number(targetUser.access_transaction) : (hasCoinMaster !== null ? hasCoinMaster : 0));
+
+    const targetRealStage = parseBool(access_real_stage, targetUser.access_real_stage !== undefined ? Number(targetUser.access_real_stage) : (hasMgmtMaster !== null ? hasMgmtMaster : 0));
+    const targetHappiness = parseBool(access_happiness_survey, targetUser.access_happiness_survey !== undefined ? Number(targetUser.access_happiness_survey) : (hasMgmtMaster !== null ? hasMgmtMaster : 0));
+    const targetBerita = parseBool(access_berita_admin, targetUser.access_berita_admin !== undefined ? Number(targetUser.access_berita_admin) : (hasMgmtMaster !== null ? hasMgmtMaster : 0));
+
+    const targetProfile = parseBool(access_profile, targetUser.access_profile !== undefined ? Number(targetUser.access_profile) : 1);
+    const targetReferral = parseBool(access_referral, targetUser.access_referral !== undefined ? Number(targetUser.access_referral) : 1);
+    const targetTicketing = parseBool(access_ticketing, targetUser.access_ticketing !== undefined ? Number(targetUser.access_ticketing) : 1);
+    const targetPasswordAudit = parseBool(access_password_audit, targetUser.access_password_audit !== undefined ? Number(targetUser.access_password_audit) : 0);
+
+    const finalCoinAccess = (targetRedeem || targetWallet || targetStreak || targetReward || targetTransaction) ? 1 : 0;
+    const finalMgmtAccess = (targetRealStage || targetHappiness || targetBerita) ? 1 : 0;
 
     await db.query(
       `UPDATE admin_users SET 
@@ -555,12 +629,31 @@ router.patch('/users/:id/role', requireSuperAdmin, async (req, res) => {
          status = $2, 
          name = $3, 
          access_coin_reward = $4,
+         access_smlone_management = $5,
+         access_redeem = $6,
+         access_wallet = $7,
+         access_streak = $8,
+         access_reward = $9,
+         access_transaction = $10,
+         access_real_stage = $11,
+         access_happiness_survey = $12,
+         access_berita_admin = $13,
+         access_profile = $14,
+         access_referral = $15,
+         access_ticketing = $16,
+         access_password_audit = $17,
          updated_at = NOW() 
-       WHERE id = $5`,
-      [normalizedRole, targetStatus, targetName, targetCoinAccess, targetUser.id]
+       WHERE id = $18`,
+      [
+        normalizedRole, targetStatus, targetName, 
+        finalCoinAccess, finalMgmtAccess,
+        targetRedeem, targetWallet, targetStreak, targetReward, targetTransaction,
+        targetRealStage, targetHappiness, targetBerita,
+        targetProfile, targetReferral, targetTicketing, targetPasswordAudit,
+        targetUser.id
+      ]
     );
 
-    // Sinkronisasi perubahan ke credential_admin jika ada
     try {
       await db.query(
         `UPDATE credential_admin SET 
@@ -568,14 +661,34 @@ router.patch('/users/:id/role', requireSuperAdmin, async (req, res) => {
            status = $2, 
            name = $3, 
            access_coin_reward = $4,
+           access_smlone_management = $5,
+           access_redeem = $6,
+           access_wallet = $7,
+           access_streak = $8,
+           access_reward = $9,
+           access_transaction = $10,
+           access_real_stage = $11,
+           access_happiness_survey = $12,
+           access_berita_admin = $13,
+           access_profile = $14,
+           access_referral = $15,
+           access_ticketing = $16,
+           access_password_audit = $17,
            updated_at = NOW() 
-         WHERE email = $5 OR "Nama" = $5`,
-        [normalizedRole, targetStatus, targetName, targetCoinAccess, targetUser.email]
+         WHERE email = $18 OR "Nama" = $18`,
+        [
+          normalizedRole, targetStatus, targetName, 
+          finalCoinAccess, finalMgmtAccess,
+          targetRedeem, targetWallet, targetStreak, targetReward, targetTransaction,
+          targetRealStage, targetHappiness, targetBerita,
+          targetProfile, targetReferral, targetTicketing, targetPasswordAudit,
+          targetUser.email
+        ]
       );
     } catch (_) {}
 
     const updatedRes = await db.query(
-      'SELECT id, email, name, avatar, role, status, access_coin_reward, google_id, last_login, created_at, updated_at FROM admin_users WHERE id = $1 LIMIT 1',
+      'SELECT id, email, name, avatar, role, status, access_coin_reward, access_smlone_management, access_redeem, access_wallet, access_streak, access_reward, access_transaction, access_real_stage, access_happiness_survey, access_berita_admin, access_profile, access_referral, access_ticketing, access_password_audit, google_id, last_login, created_at, updated_at FROM admin_users WHERE id = $1 LIMIT 1',
       [targetUser.id]
     );
 
@@ -587,6 +700,19 @@ router.patch('/users/:id/role', requireSuperAdmin, async (req, res) => {
       data: {
         ...updatedUser,
         access_coin_reward: Boolean(updatedUser.access_coin_reward),
+        access_smlone_management: Boolean(updatedUser.access_smlone_management),
+        access_redeem: Boolean(updatedUser.access_redeem),
+        access_wallet: Boolean(updatedUser.access_wallet),
+        access_streak: Boolean(updatedUser.access_streak),
+        access_reward: Boolean(updatedUser.access_reward),
+        access_transaction: Boolean(updatedUser.access_transaction),
+        access_real_stage: Boolean(updatedUser.access_real_stage),
+        access_happiness_survey: Boolean(updatedUser.access_happiness_survey),
+        access_berita_admin: Boolean(updatedUser.access_berita_admin),
+        access_profile: updatedUser.access_profile !== null ? Boolean(updatedUser.access_profile) : true,
+        access_referral: updatedUser.access_referral !== null ? Boolean(updatedUser.access_referral) : true,
+        access_ticketing: updatedUser.access_ticketing !== null ? Boolean(updatedUser.access_ticketing) : true,
+        access_password_audit: Boolean(updatedUser.access_password_audit),
         role_title: getRoleTitle(updatedUser.role),
         is_pending: updatedUser.status === 'pending' || updatedUser.role === 'pending'
       }
