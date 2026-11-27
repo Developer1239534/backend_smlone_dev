@@ -335,4 +335,37 @@ router.post('/preview/reset', async (req, res) => {
   }
 });
 
+// 5. POST /admin/delete - Admin hapus respon survei berdasarkan id atau trainee_id & bulan
+router.post('/admin/delete', async (req, res) => {
+  try {
+    const { id, trainee_id, bulan } = req.body;
+    if (id) {
+      await mysql.query('DELETE FROM monthly_happiness_surveys WHERE id = ?', [id]);
+      if (process.env.DATABASE_URL) {
+        try {
+          const pg = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+          await pg.query('DELETE FROM monthly_happiness_surveys WHERE id = $1', [id]);
+          await pg.end();
+        } catch {}
+      }
+    } else if (trainee_id && bulan) {
+      await mysql.query('DELETE FROM monthly_happiness_surveys WHERE trainee_id = ? AND bulan = ?', [trainee_id, bulan]);
+      if (process.env.DATABASE_URL) {
+        try {
+          const pg = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+          await pg.query('DELETE FROM monthly_happiness_surveys WHERE trainee_id = $1 AND bulan = $2', [trainee_id, bulan]);
+          await pg.end();
+        } catch {}
+      }
+    } else {
+      return res.status(400).json({ success: false, message: 'ID atau trainee_id & bulan diperlukan' });
+    }
+
+    res.json({ success: true, message: 'Respon survei berhasil dihapus. Siswa dapat mengisi ulang.' });
+  } catch (err) {
+    console.error('[HappinessSurvey] Admin delete error:', err.message);
+    res.status(500).json({ success: false, message: 'Gagal menghapus respon survei' });
+  }
+});
+
 module.exports = router;
