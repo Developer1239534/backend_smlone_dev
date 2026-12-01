@@ -48,13 +48,14 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'x-api-key', 'x-admin-email', 'Cache-Control', 'cache-control', 'Pragma', 'pragma', 'Expires', 'expires'],
   credentials: true,
 }));
-app.options(/(.*)/, cors());
+// cors() middleware handles OPTIONS globally
 
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 menit
   max: 5000, // Maksimal 5000 request per 15 menit per IP untuk umum
   standardHeaders: true,
   legacyHeaders: false,
+  validate: { trustProxy: false },
   message: { success: false, message: 'Terlalu banyak permintaan dari IP ini, silakan coba lagi nanti.' }
 });
 
@@ -63,6 +64,7 @@ const authLimiter = rateLimit({
   max: 100, // Maksimal 100 kali percobaan auth per 15 menit per IP
   standardHeaders: true,
   legacyHeaders: false,
+  validate: { trustProxy: false },
   message: { success: false, message: 'Terlalu banyak percobaan autentikasi, silakan coba beberapa saat lagi.' }
 });
 

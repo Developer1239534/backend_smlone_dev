@@ -27,7 +27,7 @@ async function handleSendCredential(req, res) {
     if (checkUser.rows.length === 0) {
       // Cek apakah siswa terdaftar di profile_trainee (Master Data Siswa SMLONE)
       const profCheck = await db.query(
-        'SELECT "ID", "Name", "Program", "CABANG", "MEMBERSHIP" FROM profile_trainee WHERE "ID" = $1 OR "ID" ILIKE $1 LIMIT 1',
+        'SELECT "ID", "Name", "Program", "Branch", "MEMBERSHIP" FROM profile_trainee WHERE "ID" = $1 OR "ID" ILIKE $1 LIMIT 1',
         [trimmedId]
       );
       if (profCheck.rows.length === 0) {
@@ -42,7 +42,7 @@ async function handleSendCredential(req, res) {
       const newPassword = 'SML' + p.ID;
       await db.query(
         'INSERT INTO public.credential_portal ("ID", "Name", "Password", "MEMBERSHIP STATUS", "CABANG", "Program", created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())',
-        [p.ID, p.Name, newPassword, p.MEMBERSHIP || 'Active', p.CABANG || 'SMLONE', p.Program || 'Core']
+        [p.ID, p.Name, newPassword, p.MEMBERSHIP || 'Active', p.Branch || 'SMLONE', p.Program || 'Core']
       );
 
       checkUser = {

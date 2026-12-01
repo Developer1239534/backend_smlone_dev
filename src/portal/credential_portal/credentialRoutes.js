@@ -11,9 +11,18 @@ async function ensureCredentialPortalTable() {
         "ID"                VARCHAR(255) PRIMARY KEY,
         "Name"              VARCHAR(255),
         "MEMBERSHIP STATUS" VARCHAR(255),
-        "Password"          VARCHAR(255)
+        "Password"          VARCHAR(255),
+        "CABANG"            VARCHAR(255),
+        "Program"           VARCHAR(255),
+        created_at          TIMESTAMP,
+        updated_at          TIMESTAMP
       );
     `);
+    // Ensure columns exist if table was created previously without them
+    await db.query(`ALTER TABLE credential_portal ADD COLUMN IF NOT EXISTS "CABANG" VARCHAR(255);`).catch(() => {});
+    await db.query(`ALTER TABLE credential_portal ADD COLUMN IF NOT EXISTS "Program" VARCHAR(255);`).catch(() => {});
+    await db.query(`ALTER TABLE credential_portal ADD COLUMN IF NOT EXISTS created_at TIMESTAMP;`).catch(() => {});
+    await db.query(`ALTER TABLE credential_portal ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP;`).catch(() => {});
   } catch (err) {
     console.error('[Credential Portal] Ensure table error:', err.message);
   }

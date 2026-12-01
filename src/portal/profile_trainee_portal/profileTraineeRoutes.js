@@ -2,6 +2,21 @@ const express = require('express');
 const router = express.Router();
 const db = require('../../db/neonClient');
 
+function parseExcelDate(val) {
+  if (!val) return '31 Des 2026';
+  const str = String(val).trim();
+  const num = Number(str);
+  if (!isNaN(num) && num > 30000 && num < 60000) {
+    const d = new Date(Date.UTC(1899, 11, 30) + num * 86400000);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const day = String(d.getUTCDate()).padStart(2, '0');
+    const month = months[d.getUTCMonth()];
+    const year = d.getUTCFullYear();
+    return `${day} ${month} ${year}`;
+  }
+  return str.replace(/\b(\d{2})$/, '20$1');
+}
+
 // Anti-cache middleware agar data profil trainee selalu real-time
 router.use((req, res, next) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -363,7 +378,7 @@ router.post('/', async (req, res) => {
     const trainer = String(row['Trainer'] ?? row['trainer'] ?? '').trim();
     const membership = String(row['MEMBERSHIP'] ?? row['Membership'] ?? row['membership'] ?? '').trim();
     const rawExpiry = String(row['EXPIRY DATE'] ?? row['Expiry Date'] ?? row['expiry_date'] ?? '').trim();
-    const expiryDate = rawExpiry.replace(/\b(\d{2})$/, '20$1');
+    const expiryDate = parseExcelDate(rawExpiry);
     const firstEnroll = String(row['FIRST ENROLL'] ?? row['First Enroll'] ?? row['first_enroll'] ?? row['Start Date'] ?? '').trim();
     const dob = String(row['Date of Birth'] ?? row['Date of Birthday'] ?? row['date_of_birth'] ?? '').trim();
     const classInSchool = String(row['Class in School'] ?? row['class_in_school'] ?? row['Kelas'] ?? '').trim();
@@ -476,7 +491,7 @@ router.post('/push', async (req, res) => {
       const trainer = String(row['Trainer'] ?? row['trainer'] ?? '').trim();
       const membership = String(row['MEMBERSHIP'] ?? row['Membership'] ?? row['membership'] ?? '').trim();
       const rawExpiry = String(row['EXPIRY DATE'] ?? row['Expiry Date'] ?? row['expiry_date'] ?? '').trim();
-    const expiryDate = rawExpiry.replace(/\b(\d{2})$/, '20$1');
+      const expiryDate = parseExcelDate(rawExpiry);
       const firstEnroll = String(row['FIRST ENROLL'] ?? row['First Enroll'] ?? row['first_enroll'] ?? '').trim();
       const dob = String(row['Date of Birth'] ?? row['Date of Birthday'] ?? row['date_of_birth'] ?? '').trim();
       const classInSchool = String(row['Class in School'] ?? row['class_in_school'] ?? row['Kelas'] ?? '').trim();
@@ -571,7 +586,7 @@ router.put('/:id', async (req, res) => {
     const updatedHomeroomKelas = b["Homeroom kelas"] ?? b["homeroom_kelas"] ?? existing["Homeroom kelas"] ?? '';
     const updatedTrainer = b["Trainer"] ?? b["trainer"] ?? existing["Trainer"] ?? '';
     const updatedMembership = b["MEMBERSHIP"] ?? b["Membership"] ?? existing["MEMBERSHIP"] ?? '';
-    const updatedExpiryDate = b["EXPIRY DATE"] ?? b["Expiry Date"] ?? existing["EXPIRY DATE"] ?? '';
+    const updatedExpiryDate = parseExcelDate(b["EXPIRY DATE"] ?? b["Expiry Date"] ?? existing["EXPIRY DATE"] ?? '');
     const updatedFirstEnroll = b["FIRST ENROLL"] ?? b["First Enroll"] ?? existing["FIRST ENROLL"] ?? '';
     const updatedDob = b["Date of Birth"] ?? b["Date of Birthday"] ?? b["date_of_birth"] ?? b["birthDate"] ?? existing["Date of Birth"] ?? '';
     const updatedClassInSchool = b["Class in School"] ?? b["class_in_school"] ?? b["Kelas"] ?? b["kelas"] ?? b["newestGrade"] ?? existing["Class in School"] ?? '';
