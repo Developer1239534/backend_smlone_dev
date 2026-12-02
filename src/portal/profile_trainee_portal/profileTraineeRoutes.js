@@ -54,7 +54,8 @@ router.use((req, res, next) => {
  * ============================================================
  */
 
-// Helper to ensure profile_trainee table exists with EXACTLY and ONLY the 22 columns
+// Helper to ensure profile_trainee table exists: 22 kolom resmi dari sheet + kolom khusus PORTAL
+// Kolom portal (profile_name, name_confirmed_at) DIISI MANUAL oleh trainee di /profile, bukan dari main sheet.
 async function ensureProfileTraineeTable() {
   try {
     await db.query(`
@@ -82,12 +83,36 @@ async function ensureProfileTraineeTable() {
         "Parent WhatsApp Number"  VARCHAR(100),
         "Trainee WhatsApp Number" VARCHAR(100),
         "School Name"             VARCHAR(255),
+        "profile_name"            VARCHAR(255),
+        "name_confirmed_at"       DATETIME,
         "avatar_url"              TEXT,
         "updated_at"              TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
       );
     `);
+
+    // Pastikan kolom khusus portal tersedia (idempotent)
+    await ensurePortalProfileColumns();
   } catch (err) {
     console.error('[Profile Trainee] Ensure table error:', err.message);
+  }
+}
+
+// Kolom khusus PORTAL: profile_name (nama diisi sendiri oleh trainee) + name_confirmed_at (single-fill lock)
+// Sengaja TIDAK diambil dari main sheet agar nama resmi portal murni input trainee.
+async function ensurePortalProfileColumns() {
+  const portalColumns = [
+    ['profile_name', 'VARCHAR(255) NULL'],
+    ['name_confirmed_at', 'DATETIME NULL']
+  ];
+  for (const [colName, colDef] of portalColumns) {
+    try {
+      await db.query(`ALTER TABLE profile_trainee ADD COLUMN "${colName}" ${colDef}`);
+      console.log(`[Profile Trainee] Kolom portal ditambahkan: ${colName}`);
+    } catch (err) {
+      if (!/duplicate column/i.test(String(err.message || ''))) {
+        console.error(`[Profile Trainee] Gagal ALTER kolom ${colName}:`, err.message);
+      }
+    }
   }
 }
 
@@ -152,6 +177,10 @@ function formatProfileRow(row) {
     "Role 3": row["Role 3"] ?? row["role_3"] ?? '',
     "Role 4": row["Role 4"] ?? row["role_4"] ?? '',
     "avatar_url": row["avatar_url"] ?? row["avatar_URL"] ?? '',
+    "profile_name": row["profile_name"] ?? row["profileName"] ?? '',
+    "name_confirmed_at": row["name_confirmed_at"] ? new Date(row["name_confirmed_at"]).toISOString() : '',
+    "display_name": String(row["profile_name"] ?? row["profileName"] ?? '').trim(),
+    "name_confirmed": Boolean(String(row["profile_name"] ?? row["profileName"] ?? '').trim()),
     "updated_at": row["updated_at"] ?? '',
     // Alias kompatibilitas frontend
     gold_point_term: gptVal,
@@ -187,7 +216,11 @@ function formatProfileRow(row) {
     parent_whatsapp_number: row["Parent WhatsApp Number"] ?? '',
     trainee_whatsapp_number: row["Trainee WhatsApp Number"] ?? '',
     school_name: row["School Name"] ?? '',
-    avatar_url: row["avatar_url"] ?? row["avatar_URL"] ?? ''
+    avatar_url: row["avatar_url"] ?? row["avatar_URL"] ?? '',
+    profile_name: row["profile_name"] ?? row["profileName"] ?? '',
+    name_confirmed_at: row["name_confirmed_at"] ? new Date(row["name_confirmed_at"]).toISOString() : '',
+    display_name: String(row["profile_name"] ?? row["profileName"] ?? '').trim(),
+    name_confirmed: Boolean(String(row["profile_name"] ?? row["profileName"] ?? '').trim())
   };
 }
 
@@ -202,7 +235,8 @@ router.get('/', async (req, res) => {
         "Trainee Homeroom", "Homeroom kelas", "Trainer", "MEMBERSHIP", "EXPIRY DATE", "FIRST ENROLL",
         "Date of Birth", "Class in School", "Parents Email Account", "Trainee Email Account", "Parent WhatsApp Number",
         "Trainee WhatsApp Number", "School Name", "avatar_url", "Gold Point per Term", "Gold Term Q2", "Gold Term Q3",
-        "Speaking Project", "Life Project", "Last Time Speaking Date", "Role 2", "Role 3", "Role 4"
+        "Speaking Project", "Life Project", "Last Time Speaking Date", "Role 2", "Role 3", "Role 4",
+        "profile_name", "name_confirmed_at"
       FROM profile_trainee
     `;
     const conditions = ["(\"ID\" IS NOT NULL AND \"ID\" != '' AND \"Name\" IS NOT NULL AND \"Name\" != '')"];
@@ -318,7 +352,8 @@ router.get('/:id', async (req, res) => {
         "Trainee Homeroom", "Homeroom kelas", "Trainer", "MEMBERSHIP", "EXPIRY DATE", "FIRST ENROLL",
         "Date of Birth", "Class in School", "Parents Email Account", "Trainee Email Account", "Parent WhatsApp Number",
         "Trainee WhatsApp Number", "School Name", "avatar_url", "Gold Point per Term", "Gold Term Q2", "Gold Term Q3",
-        "Speaking Project", "Life Project", "Last Time Speaking Date", "Role 2", "Role 3", "Role 4"
+        "Speaking Project", "Life Project", "Last Time Speaking Date", "Role 2", "Role 3", "Role 4",
+        "profile_name", "name_confirmed_at"
       FROM profile_trainee 
       WHERE "ID" = $1
       LIMIT 1`,
@@ -493,26 +528,23 @@ router.post('/push', async (req, res) => {
       const rawExpiry = String(row['EXPIRY DATE'] ?? row['Expiry Date'] ?? row['expiry_date'] ?? '').trim();
       const expiryDate = parseExcelDate(rawExpiry);
       const firstEnroll = String(row['FIRST ENROLL'] ?? row['First Enroll'] ?? row['first_enroll'] ?? '').trim();
-      const dob = String(row['Date of Birth'] ?? row['Date of Birthday'] ?? row['date_of_birth'] ?? '').trim();
-      const classInSchool = String(row['Class in School'] ?? row['class_in_school'] ?? row['Kelas'] ?? '').trim();
-      const parentsEmail = String(row['Parents Email Account'] ?? row['Email Account Parents'] ?? '').trim();
-      const traineeEmail = String(row['Trainee Email Account'] ?? row['Email Account Trainee'] ?? '').trim();
-      const parentWa = String(row['Parent WhatsApp Number'] ?? row['Nomor WA Parent'] ?? '').trim();
-      const traineeWa = String(row['Trainee WhatsApp Number'] ?? row['Nomor WA Trainee'] ?? '').trim();
-      const schoolName = String(row['School Name'] ?? row['Nama Sekolah'] ?? '').trim();
+      // Nilai 7 kolom trainee dari payload SENGAJA TIDAK DIBACA di jalur ini (aturan aliran satu arah).
+
+      // ===== ATURAN ALIRAN SATU ARAH (2026-12-02) =====
+      // 7 kolom milik trainee (Date of Birth, Class in School, Parents Email Account,
+      // Trainee Email Account, Parent WhatsApp Number, Trainee WhatsApp Number, School Name)
+      // DILARANG ditulis oleh jalur push/bulk/sheet. Ingress satu-satunya: PUT /:id dari portal (trainee sendiri).
+      // Jalur ini hanya boleh menulis kolom identitas/akademik.
 
       try {
         await db.query(`
           INSERT INTO profile_trainee (
             "Class", "Day", "Time", "Room", "Branch", "ID", "Name", "Level", "HOUSE", "House Role",
-            "Trainee Homeroom", "Homeroom kelas", "Trainer", "MEMBERSHIP", "EXPIRY DATE", "FIRST ENROLL",
-            "Date of Birth", "Class in School", "Parents Email Account", "Trainee Email Account", "Parent WhatsApp Number",
-            "Trainee WhatsApp Number", "School Name"
+            "Trainee Homeroom", "Homeroom kelas", "Trainer", "MEMBERSHIP", "EXPIRY DATE", "FIRST ENROLL"
           )
           VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-            $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
-            $21, $22
+            $11, $12, $13, $14, $15, $16
           )
           ON CONFLICT ("ID") DO UPDATE 
           SET "Class"                   = EXCLUDED."Class",
@@ -529,18 +561,10 @@ router.post('/push', async (req, res) => {
               "Trainer"                 = EXCLUDED."Trainer",
               "MEMBERSHIP"              = EXCLUDED."MEMBERSHIP",
               "EXPIRY DATE"             = EXCLUDED."EXPIRY DATE",
-              "FIRST ENROLL"            = EXCLUDED."FIRST ENROLL",
-              "Date of Birth"           = CASE WHEN EXCLUDED."Date of Birth" != '' AND EXCLUDED."Date of Birth" IS NOT NULL THEN EXCLUDED."Date of Birth" ELSE profile_trainee."Date of Birth" END,
-              "Class in School"         = CASE WHEN EXCLUDED."Class in School" != '' AND EXCLUDED."Class in School" IS NOT NULL THEN EXCLUDED."Class in School" ELSE profile_trainee."Class in School" END,
-              "Parents Email Account"   = CASE WHEN EXCLUDED."Parents Email Account" != '' AND EXCLUDED."Parents Email Account" IS NOT NULL THEN EXCLUDED."Parents Email Account" ELSE profile_trainee."Parents Email Account" END,
-              "Trainee Email Account"   = CASE WHEN EXCLUDED."Trainee Email Account" != '' AND EXCLUDED."Trainee Email Account" IS NOT NULL THEN EXCLUDED."Trainee Email Account" ELSE profile_trainee."Trainee Email Account" END,
-              "Parent WhatsApp Number"  = CASE WHEN EXCLUDED."Parent WhatsApp Number" != '' AND EXCLUDED."Parent WhatsApp Number" IS NOT NULL THEN EXCLUDED."Parent WhatsApp Number" ELSE profile_trainee."Parent WhatsApp Number" END,
-              "Trainee WhatsApp Number" = CASE WHEN EXCLUDED."Trainee WhatsApp Number" != '' AND EXCLUDED."Trainee WhatsApp Number" IS NOT NULL THEN EXCLUDED."Trainee WhatsApp Number" ELSE profile_trainee."Trainee WhatsApp Number" END,
-              "School Name"             = CASE WHEN EXCLUDED."School Name" != '' AND EXCLUDED."School Name" IS NOT NULL THEN EXCLUDED."School Name" ELSE profile_trainee."School Name" END;
+              "FIRST ENROLL"            = EXCLUDED."FIRST ENROLL";
         `, [
           className, day, time, room, branch, id, name, level, house, houseRole,
-          traineeHomeroom, homeroomKelas, trainer, membership, expiryDate, firstEnroll,
-          dob, classInSchool, parentsEmail, traineeEmail, parentWa, traineeWa, schoolName
+          traineeHomeroom, homeroomKelas, trainer, membership, expiryDate, firstEnroll
         ]);
         insertedCount++;
       } catch (rowErr) {
@@ -597,17 +621,39 @@ router.put('/:id', async (req, res) => {
     const updatedSchoolName = b["School Name"] ?? b["Nama Sekolah"] ?? b["school_name"] ?? b["schoolName"] ?? existing["School Name"] ?? '';
     const updatedProgram = b["Program"] ?? b["program"] ?? existing["Program"] ?? '';
 
+    // Konfirmasi tipe PROFILE-ONLY (tanpa Nama Lengkap): stempel kunci saat trainee mengirim data kolom miliknya sendiri.
+    const updatedProfileName = String(b["profile_name"] ?? b["profileName"] ?? b["fullName"] ?? '').trim();
+    const bodyVal = (...keys) => {
+      for (const k of keys) {
+        const v = b[k];
+        if (v !== undefined && v !== null) return String(v).trim();
+      }
+      return '';
+    };
+    const traineeFilled = [
+      bodyVal('Date of Birth', 'date_of_birth', 'birthDate'),
+      bodyVal('Class in School', 'class_in_school', 'Kelas', 'kelas', 'newestGrade'),
+      bodyVal('Parents Email Account', 'Email Account Parents', 'parents_email_account', 'emailParents'),
+      bodyVal('Trainee Email Account', 'Email Account Trainee', 'trainee_email_account', 'emailTrainee', 'Trainee Email'),
+      bodyVal('Parent WhatsApp Number', 'Nomor WA Parent', 'parent_whatsapp_number', 'waParent'),
+      bodyVal('Trainee WhatsApp Number', 'Nomor WA Trainee', 'trainee_whatsapp_number', 'waTrainee'),
+      bodyVal('School Name', 'Nama Sekolah', 'school_name', 'schoolName')
+    ].some((v) => v !== '');
+    const updatedNameConfirmedAt = traineeFilled
+      ? (existing["name_confirmed_at"] || new Date())
+      : (existing["name_confirmed_at"] || null);
+
     const updateRes = await db.query(`
       INSERT INTO profile_trainee (
         "ID", "Class", "Program", "Day", "Time", "Room", "Branch", "Name", "Level", "HOUSE", "House Role",
         "Trainee Homeroom", "Homeroom kelas", "Trainer", "MEMBERSHIP", "EXPIRY DATE", "FIRST ENROLL",
         "Date of Birth", "Class in School", "Parents Email Account", "Trainee Email Account", "Parent WhatsApp Number",
-        "Trainee WhatsApp Number", "School Name"
+        "Trainee WhatsApp Number", "School Name", "profile_name", "name_confirmed_at"
       )
       VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
         $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
-        $21, $22, $23, $24
+        $21, $22, $23, $24, $25, $26
       )
       ON CONFLICT ("ID") DO UPDATE
       SET "Class"                   = EXCLUDED."Class",
@@ -632,7 +678,9 @@ router.put('/:id', async (req, res) => {
           "Trainee Email Account"   = CASE WHEN EXCLUDED."Trainee Email Account" != '' AND EXCLUDED."Trainee Email Account" IS NOT NULL THEN EXCLUDED."Trainee Email Account" ELSE profile_trainee."Trainee Email Account" END,
           "Parent WhatsApp Number"  = CASE WHEN EXCLUDED."Parent WhatsApp Number" != '' AND EXCLUDED."Parent WhatsApp Number" IS NOT NULL THEN EXCLUDED."Parent WhatsApp Number" ELSE profile_trainee."Parent WhatsApp Number" END,
           "Trainee WhatsApp Number" = CASE WHEN EXCLUDED."Trainee WhatsApp Number" != '' AND EXCLUDED."Trainee WhatsApp Number" IS NOT NULL THEN EXCLUDED."Trainee WhatsApp Number" ELSE profile_trainee."Trainee WhatsApp Number" END,
-          "School Name"             = CASE WHEN EXCLUDED."School Name" != '' AND EXCLUDED."School Name" IS NOT NULL THEN EXCLUDED."School Name" ELSE profile_trainee."School Name" END
+          "School Name"             = CASE WHEN EXCLUDED."School Name" != '' AND EXCLUDED."School Name" IS NOT NULL THEN EXCLUDED."School Name" ELSE profile_trainee."School Name" END,
+          "profile_name"            = CASE WHEN EXCLUDED."profile_name" != '' AND EXCLUDED."profile_name" IS NOT NULL THEN EXCLUDED."profile_name" ELSE profile_trainee."profile_name" END,
+          "name_confirmed_at"       = COALESCE(profile_trainee."name_confirmed_at", EXCLUDED."name_confirmed_at")
       RETURNING *;
     `, [
       id, updatedClass, updatedProgram, updatedDay, updatedTime, updatedRoom, updatedBranch,
@@ -640,7 +688,8 @@ router.put('/:id', async (req, res) => {
       updatedTraineeHomeroom, updatedHomeroomKelas, updatedTrainer,
       updatedMembership, updatedExpiryDate, updatedFirstEnroll,
       updatedDob, updatedClassInSchool, updatedParentsEmail, updatedTraineeEmail,
-      updatedParentWa, updatedTraineeWa, updatedSchoolName
+      updatedParentWa, updatedTraineeWa, updatedSchoolName,
+      updatedProfileName, updatedNameConfirmedAt
     ]);
 
     const finalRes = await db.query('SELECT * FROM profile_trainee WHERE "ID" = $1', [id]);
