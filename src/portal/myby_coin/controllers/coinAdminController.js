@@ -19,7 +19,7 @@ async function handleAdminListWallets(req, res) {
   try {
     await ensureMyByCoinTables();
     const { search, timeFilter, limit = 50, offset = 0 } = req.query;
-    let query = 'SELECT "ID", "Name", balance, total_earned, total_spent, created_at, updated_at FROM myby_trainee_wallets';
+    let query = 'SELECT "ID", "Name", balance, total_earned, total_spent, admin_email, created_at, updated_at FROM myby_trainee_wallets';
     const params = [];
     const conds = [];
 
@@ -63,7 +63,7 @@ async function handleAdminGetWallet(req, res) {
   try {
     await ensureMyByCoinTables();
     const result = await db.query(
-      'SELECT "ID", "Name", balance, total_earned, total_spent, created_at, updated_at FROM myby_trainee_wallets WHERE "ID" = $1 LIMIT 1',
+      'SELECT "ID", "Name", balance, total_earned, total_spent, admin_email, created_at, updated_at FROM myby_trainee_wallets WHERE "ID" = $1 LIMIT 1',
       [id]
     );
     if (result.rows.length === 0) {
@@ -114,10 +114,12 @@ async function handleAdminUpsertWallet(req, res) {
     ).trim().toLowerCase();
 
     await db.query(
-      `INSERT INTO myby_trainee_wallets ("ID", "Name", balance, total_earned, total_spent)
-       VALUES ($1, $2, 0, 0, 0)
-       ON CONFLICT ("ID") DO UPDATE SET "Name" = COALESCE(NULLIF(EXCLUDED."Name", ''), myby_trainee_wallets."Name")`,
-      [profile.ID, finalName]
+      `INSERT INTO myby_trainee_wallets ("ID", "Name", balance, total_earned, total_spent, admin_email)
+       VALUES ($1, $2, 0, 0, 0, $3)
+       ON CONFLICT ("ID") DO UPDATE SET 
+         "Name" = COALESCE(NULLIF(EXCLUDED."Name", ''), myby_trainee_wallets."Name"),
+         admin_email = COALESCE(NULLIF(EXCLUDED.admin_email, ''), myby_trainee_wallets.admin_email)`,
+      [profile.ID, finalName, adminEmail || null]
     );
 
     let result;
@@ -133,9 +135,10 @@ async function handleAdminUpsertWallet(req, res) {
            total_earned = CASE WHEN $3 > 0 THEN total_earned + $3 ELSE total_earned END,
            total_spent = CASE WHEN $3 < 0 THEN total_spent + ABS($3) ELSE total_spent END,
            "Name" = CASE WHEN $4 != '' THEN $4 ELSE "Name" END,
+           admin_email = COALESCE(NULLIF($5, ''), admin_email),
            updated_at = NOW()
          WHERE "ID" = $1 RETURNING *`,
-        [profile.ID, targetBalance, delta, finalName]
+        [profile.ID, targetBalance, delta, finalName, adminEmail || null]
       );
 
       if (delta !== 0) {
@@ -172,9 +175,10 @@ async function handleAdminUpsertWallet(req, res) {
            total_earned = CASE WHEN $2 > 0 THEN total_earned + $2 ELSE total_earned END,
            total_spent = CASE WHEN $2 < 0 THEN total_spent + ABS($2) ELSE total_spent END,
            "Name" = CASE WHEN $3 != '' THEN $3 ELSE "Name" END,
+           admin_email = COALESCE(NULLIF($4, ''), admin_email),
            updated_at = NOW()
          WHERE "ID" = $1 RETURNING *`,
-        [profile.ID, delta, finalName]
+        [profile.ID, delta, finalName, adminEmail || null]
       );
       // catat mutasi audit admin: badge "Deposit Admin" (+) atau "Koreksi Saldo" (-)
       const customTitle = String(title || '').trim();

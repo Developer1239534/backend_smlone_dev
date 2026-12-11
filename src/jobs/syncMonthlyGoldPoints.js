@@ -1,6 +1,5 @@
 const https = require('https');
 const mysql = require('../db/mysqlClient');
-const { Pool } = require('pg');
 require('dotenv').config();
 
 const SPREADSHEET_ID = '1JMhLNw-DIJCCkK_RBhPBp61sQZTMNkzYhPgxE_WLnlU';
@@ -227,58 +226,7 @@ async function syncMonthlyGoldPoints() {
 
   // 5. Update Neon PostgreSQL monthly_gold_point
   console.log('[3/5] Updating Neon PostgreSQL monthly_gold_point...');
-  if (process.env.DATABASE_URL) {
-    const neonPool = new Pool({
-      connectionString: process.env.DATABASE_URL,
-      ssl: { rejectUnauthorized: false }
-    });
-    try {
-      await neonPool.query(`
-        CREATE TABLE IF NOT EXISTS monthly_gold_point (
-          "ID" VARCHAR(255) PRIMARY KEY,
-          "Nama Trainee" VARCHAR(255),
-          "Active/Expired" VARCHAR(100),
-          "Level" VARCHAR(100),
-          "House" VARCHAR(100),
-          "Class" VARCHAR(100),
-          "Branch" VARCHAR(100),
-          "Total Gold/Periode" VARCHAR(100),
-          "Core/Orator" VARCHAR(100),
-          "RANK/ID/Core" VARCHAR(255),
-          "RANK/ID/Orator" VARCHAR(255),
-          "RANK/ID/Core/Cemara" VARCHAR(255),
-          "RANK/ID/Orator/CEMARA" VARCHAR(255)
-        )
-      `);
-      await neonPool.query('TRUNCATE TABLE monthly_gold_point');
-      for (let i = 0; i < traineesList.length; i += 50) {
-        const chunk = traineesList.slice(i, i + 50);
-        const values = [];
-        const placeholders = [];
-        chunk.forEach((t, cIdx) => {
-          const offset = cIdx * 13;
-          placeholders.push(`($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6}, $${offset + 7}, $${offset + 8}, $${offset + 9}, $${offset + 10}, $${offset + 11}, $${offset + 12}, $${offset + 13})`);
-          values.push(
-            t.id, t.name, t.status, t.level, t.house, t.class, t.branch,
-            t.total_gold, t.core_orator, t.rank_core, t.rank_orator,
-            t.rank_core_cemara, t.rank_orator_cemara
-          );
-        });
-        await neonPool.query(`
-          INSERT INTO monthly_gold_point (
-            "ID", "Nama Trainee", "Active/Expired", "Level", "House", "Class", "Branch",
-            "Total Gold/Periode", "Core/Orator", "RANK/ID/Core", "RANK/ID/Orator",
-            "RANK/ID/Core/Cemara", "RANK/ID/Orator/CEMARA"
-          ) VALUES ${placeholders.join(', ')}
-        `, values);
-      }
-      console.log(`[Neon] Successfully inserted ${traineesList.length} rows.`);
-    } catch (err) {
-      console.error('[Neon] Sync error:', err.message);
-    } finally {
-      await neonPool.end();
-    }
-  }
+  // [Neon retired 2026-12-03] mirror write ke Neon dihapus - MySQL Hostinger satu-satunya sumber data.
 
   // 6. Update Hostinger MySQL monthly_gold_point
   console.log('[4/5] Updating Hostinger MySQL monthly_gold_point...');

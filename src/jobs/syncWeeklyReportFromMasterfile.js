@@ -306,74 +306,7 @@ async function syncWeeklyReportAndTranskrip() {
   console.log(`   ✅ Selesai memperbarui ${mariadbUpdated} record di MariaDB.`);
 
   // 7. Paritas ke Neon PostgreSQL
-  if (process.env.DATABASE_URL) {
-    console.log('7. Mensinkronkan data ke Neon PostgreSQL...');
-    const pgPool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
-    try {
-      let pgUpdated = 0;
-      const PG_CHUNK_SIZE = 25;
-      for (let i = 0; i < recordsToUpsert.length; i += PG_CHUNK_SIZE) {
-        const chunk = recordsToUpsert.slice(i, i + PG_CHUNK_SIZE);
-        await Promise.all(chunk.map(rec => pgPool.query(`
-          INSERT INTO report_progres (
-            "ID",
-            "Student Name",
-            "Class Trainers",
-            "Date",
-            "Coach Feedback",
-            "Challenge",
-            "Speaking Project",
-            "Role 2",
-            "Role 3",
-            "Role 4",
-            "Life Project",
-            "Total Gold",
-            "Latest Speaking Project",
-            "Class",
-            "House",
-            "Level",
-            "Last Time Speaking",
-            "Last Time Speaking Date",
-            sessions,
-            sessions_json,
-            updated_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW())
-          ON CONFLICT ("ID") DO UPDATE SET
-            "Student Name" = EXCLUDED."Student Name",
-            "Class Trainers" = EXCLUDED."Class Trainers",
-            "Date" = EXCLUDED."Date",
-            "Coach Feedback" = EXCLUDED."Coach Feedback",
-            "Challenge" = EXCLUDED."Challenge",
-            "Speaking Project" = EXCLUDED."Speaking Project",
-            "Role 2" = EXCLUDED."Role 2",
-            "Role 3" = EXCLUDED."Role 3",
-            "Role 4" = EXCLUDED."Role 4",
-            "Life Project" = EXCLUDED."Life Project",
-            "Total Gold" = EXCLUDED."Total Gold",
-            "Latest Speaking Project" = EXCLUDED."Latest Speaking Project",
-            "Class" = EXCLUDED."Class",
-            "House" = CASE WHEN EXCLUDED."House" != '' THEN EXCLUDED."House" ELSE report_progres."House" END,
-            "Level" = CASE WHEN EXCLUDED."Level" != '' THEN EXCLUDED."Level" ELSE report_progres."Level" END,
-            "Last Time Speaking" = EXCLUDED."Last Time Speaking",
-            "Last Time Speaking Date" = EXCLUDED."Last Time Speaking Date",
-            sessions = EXCLUDED.sessions,
-            sessions_json = EXCLUDED.sessions_json,
-            updated_at = NOW()
-        `, [
-          rec.id, rec.name, rec.trainers, rec.date, rec.feedback, rec.challenge,
-          rec.speakingProject, rec.role2, rec.role3, rec.role4, rec.lifeProject,
-          rec.totalGold, rec.latestSpeakingProject, rec.className, rec.house, rec.level,
-          rec.lastTimeSpeakingDate, rec.lastTimeSpeakingDate, rec.sessionsJson, rec.sessionsJson
-        ])));
-        pgUpdated += chunk.length;
-      }
-      console.log(`   ✅ Selesai memperbarui ${pgUpdated} record di Neon PostgreSQL.`);
-    } catch (pgErr) {
-      console.warn('   ⚠️ Warning Neon PG sync:', pgErr.message);
-    } finally {
-      await pgPool.end();
-    }
-  }
+  // [Neon retired 2026-12-03] mirror write ke Neon dihapus - MySQL Hostinger satu-satunya sumber data.
 
   const duration = ((Date.now() - startTime) / 1000).toFixed(2);
   console.log(`🎉 SINKRONISASI SELESAI SEMPURNA DALAM ${duration} DETIK!`);

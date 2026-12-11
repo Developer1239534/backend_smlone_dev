@@ -50,7 +50,8 @@ function getDiscordToken() {
       }
     }
   } catch (e) {
-    console.error('[DiscordPortalLogger] Error reading token:', e.message);
+    // Warning non-fatal ke stdout agar tidak mengotori server-error.log (monitoring hanya untuk error sungguhan)
+    console.warn('[DiscordPortalLogger] Error reading token:', e.message);
   }
   return null;
 }
@@ -73,7 +74,7 @@ async function logPortalLogin({ traineeId, traineeName, success, statusText, ip,
 
   const token = getDiscordToken();
   if (!token) {
-    console.error('[DiscordPortalLogger] DISCORD_BOT_TOKEN is missing');
+    console.warn('[DiscordPortalLogger] DISCORD_BOT_TOKEN is missing');
     return;
   }
 

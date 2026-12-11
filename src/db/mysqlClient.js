@@ -90,19 +90,43 @@ function convertPgToMysql(sql, params = []) {
 }
 
 async function query(sqlText, params = []) {
+  return runOn((sql, p) => pool.execute(sql, p), sqlText, params);
+}
+
+/** Eksekutor bersama untuk pool & koneksi transaksi */
+async function runOn(exec, sqlText, params = []) {
   if (/^\s*DO\s+\$\$/i.test(sqlText)) {
     return { rows: [], rowCount: 0, affectedRows: 0, insertId: null };
   }
-  const { sql: mysqlSql, params: mysqlParams } = convertPgToMysql(sqlText, params);
+  const returning = splitReturning(sqlText);
+  const baseSql = returning ? returning.base : sqlText;
+
+  // DELETE ... RETURNING: MySQL tak bisa mengembalikan baris yang sudah dihapus,
+  // jadi snapshot diambil SEBELUM eksekusi memakai klausa WHERE yang sama.
+  let preReturning = null;
+  if (returning && /^\s*DELETE/i.test(baseSql)) {
+    try {
+      preReturning = await emulateReturning(exec, baseSql, returning.cols, params, {});
+    } catch {
+      preReturning = null;
+    }
+  }
+
+  const { sql: mysqlSql, params: mysqlParams } = convertPgToMysql(baseSql, params);
   if (!mysqlSql || !mysqlSql.trim()) {
     return { rows: [], rowCount: 0, affectedRows: 0, insertId: null };
   }
-  const [rows] = await pool.execute(mysqlSql, mysqlParams);
+  const [rows] = await exec(mysqlSql, mysqlParams);
 
-  const isReturning = /\bRETURNING\b/i.test(sqlText);
   let returnRows = Array.isArray(rows) ? rows : [];
-  if (!Array.isArray(rows) && isReturning && rows.affectedRows > 0) {
-    returnRows = [{ id: rows.insertId || 1, success: true }];
+  if (returning && !Array.isArray(rows)) {
+    if (/^\s*DELETE/i.test(baseSql)) {
+      // baris sudah terhapus -> ambil snapshot sebelum eksekusi tidak mungkin di sini,
+      // jadi pemanggil memakai pre-fetch (lihat runOn)
+      returnRows = preReturning || [];
+    } else {
+      returnRows = await emulateReturning(exec, baseSql, returning.cols, params, rows);
+    }
   }
 
   return {
@@ -113,26 +137,97 @@ async function query(sqlText, params = []) {
   };
 }
 
+/**
+ * MySQL tidak punya RETURNING. Kita jalankan SELECT lanjutan memakai kunci
+ * yang sama dengan query aslinya supaya kode gaya Postgres tetap dapat baris asli.
+ */
+function splitReturning(sqlText) {
+  const m = /\bRETURNING\b([\s\S]*)$/i.exec(sqlText);
+  if (!m) return null;
+  return { cols: m[1].trim().replace(/;\s*$/, ''), base: sqlText.slice(0, m.index) };
+}
+
+function quoteCols(cols) {
+  return cols
+    .split(',')
+    .map((c) => c.trim())
+    .filter(Boolean)
+    .map((c) => {
+      if (c === '*') return '*';
+      if (/^[\w]+$/.test(c)) return '`' + c + '`';
+      if (/^"[^"]+"$/.test(c)) return '`' + c.slice(1, -1) + '`';
+      return c;
+    })
+    .join(', ');
+}
+
+/* Ambil nilai parameter yang dipakai untuk kolom kunci (mis. ID) pada VALUES */
+function valueForColumn(insertSql, column, params) {
+  const colsMatch = /INSERT\s+INTO\s+[^\s(]+\s*\(([^)]*)\)/i.exec(insertSql);
+  if (!colsMatch) return undefined;
+  const cols = colsMatch[1].split(',').map((c) => c.trim().replace(/["`]/g, ''));
+  const idx = cols.findIndex((c) => c.toLowerCase() === column.toLowerCase());
+  if (idx < 0) return undefined;
+  const valuesMatch = /VALUES\s*\(([\s\S]*?)\)\s*(?:ON\s+CONFLICT|ON\s+DUPLICATE|$)/i.exec(insertSql);
+  if (!valuesMatch) return undefined;
+  const groups = valuesMatch[1].split(/\),\s*\(/);
+  const first = groups[0].split(',').map((v) => v.trim());
+  const token = first[idx];
+  if (!token) return undefined;
+  const ph = /^\$([0-9]+)$/.exec(token);
+  if (ph) return params[parseInt(ph[1], 10) - 1];
+  if (/^'[\s\S]*'$/.test(token)) return token.slice(1, -1);
+  return token;
+}
+
+async function emulateReturning(exec, baseSql, cols, params, result) {
+  const tableMatch = /(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+["`]?([\w.]+)["`]?/i.exec(baseSql);
+  if (!tableMatch) return [];
+  const table = tableMatch[1].replace(/^public\./i, '');
+  const selectCols = quoteCols(cols);
+  const run = async (whereSql, whereParams, limit) => {
+    const sql = `SELECT ${selectCols} FROM \`${table}\` WHERE ${whereSql}` + (limit ? ' LIMIT 1' : '');
+    const out = await exec(sql, whereParams);
+    return out[0];
+  };
+
+  if (/^\s*(UPDATE|DELETE)/i.test(baseSql)) {
+    const whereMatch = /\bWHERE\b([\s\S]*)$/i.exec(baseSql);
+    if (!whereMatch) return [];
+    const w = convertPgToMysql(whereMatch[1], params);
+    return run(w.sql, w.params, true);
+  }
+
+  // INSERT ... ON CONFLICT ("ID") -> pakai nilai kolom konflik
+  const conflict = /ON\s+CONFLICT\s*\(\s*([^)]+)\)/i.exec(baseSql);
+  if (conflict) {
+    const keyCol = conflict[1].split(',')[0].trim().replace(/["`]/g, '');
+    const keyVal = valueForColumn(baseSql, keyCol, params);
+    if (keyVal !== undefined) return run('`' + keyCol + '` = ?', [keyVal], true);
+  }
+  if (result.insertId) {
+    const pk = await getPrimaryKey(table);
+    if (pk) return run('`' + pk + '` = ?', [result.insertId], true);
+  }
+  return [];
+}
+
+const pkCache = new Map();
+async function getPrimaryKey(table) {
+  if (pkCache.has(table)) return pkCache.get(table);
+  const rows = await pool.execute(
+    "SELECT COLUMN_NAME c FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = 'PRIMARY' ORDER BY ORDINAL_POSITION LIMIT 1",
+    [table]
+  );
+  const pk = rows[0] && rows[0][0] ? rows[0][0].c : null;
+  pkCache.set(table, pk);
+  return pk;
+}
+
 async function connect() {
   const connection = await pool.getConnection();
   return {
-    query: async (sqlText, params = []) => {
-      const { sql: mysqlSql, params: mysqlParams } = convertPgToMysql(sqlText, params);
-      const [rows] = await connection.execute(mysqlSql, mysqlParams);
-
-      const isReturning = /\bRETURNING\b/i.test(sqlText);
-      let returnRows = Array.isArray(rows) ? rows : [];
-      if (!Array.isArray(rows) && isReturning && rows.affectedRows > 0) {
-        returnRows = [{ id: rows.insertId || 1, success: true }];
-      }
-
-      return {
-        rows: returnRows,
-        rowCount: Array.isArray(rows) ? rows.length : (rows.affectedRows || 0),
-        affectedRows: rows.affectedRows || 0,
-        insertId: rows.insertId || null
-      };
-    },
+    query: async (sqlText, params = []) => runOn((sql, p) => connection.execute(sql, p), sqlText, params),
     release: () => connection.release()
   };
 }
@@ -143,6 +238,15 @@ pool.query('SELECT 1')
 
 module.exports = {
   query,
-  pool: { ...pool, connect },
+  // spread pool tidak membawa method prototype (query/execute/getConnection),
+  // jadi dibungkus eksplisit agar kode yang memakai db.pool.query tetap jalan
+  pool: {
+    query: (sql, params) => pool.query(sql, params),
+    execute: (sql, params) => pool.execute(sql, params),
+    getConnection: () => pool.getConnection(),
+    end: () => pool.end(),
+    connect,
+    raw: pool
+  },
   convertPgToMysql
 };

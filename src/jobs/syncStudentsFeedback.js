@@ -64,20 +64,7 @@ async function runSync() {
   const token = await getAccessToken();
   const authHeader = { Authorization: 'Bearer ' + token };
 
-  // Setup Neon PG connection
-  let neonPool = null;
-  if (process.env.DATABASE_URL) {
-    try {
-      neonPool = new Pool({
-        connectionString: process.env.DATABASE_URL,
-        ssl: { rejectUnauthorized: false },
-        max: 20
-      });
-      console.log('[Neon PG] Connection pool initialized.');
-    } catch (e) {
-      console.warn('[Neon PG] Warning initializing pool:', e.message);
-    }
-  }
+  // [Neon retired 2026-12-03] mirror write ke Neon dihapus - MySQL Hostinger satu-satunya sumber data.
 
   // 1. Get all active trainees from database profile_trainee
   console.log('[1/5] Fetching existing trainee IDs from database...');
@@ -180,7 +167,7 @@ async function runSync() {
 
   console.log(`[Matching] Successfully matched ${aggregatedMap.size} trainees with data from Students Feedback.`);
 
-  // 4. Update Database (MySQL & Neon Postgres)
+  // 4. Update Database (MySQL)
   console.log('[4/5] Updating database tables (report_progres & profile_trainee)...');
   const items = Array.from(aggregatedMap.entries());
 
@@ -275,34 +262,6 @@ async function runSync() {
       \`updated_at\` = NOW()
   `;
 
-  const neonRpSql = `
-    INSERT INTO report_progres (
-      "ID", "Student Name", "Class Trainers", "Date", "Coach Feedback",
-      "Challenge", "Speaking Project", "Role 2", "Role 3", "Role 4",
-      "Life Project", "House", "Level", "Latest Speaking Project",
-      "Last Time Speaking", "Class", "sessions", "updated_at"
-    )
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())
-    ON CONFLICT ("ID") DO UPDATE SET
-      "Student Name" = EXCLUDED."Student Name",
-      "Class Trainers" = EXCLUDED."Class Trainers",
-      "Date" = EXCLUDED."Date",
-      "Coach Feedback" = EXCLUDED."Coach Feedback",
-      "Challenge" = EXCLUDED."Challenge",
-      "Speaking Project" = EXCLUDED."Speaking Project",
-      "Role 2" = EXCLUDED."Role 2",
-      "Role 3" = EXCLUDED."Role 3",
-      "Role 4" = EXCLUDED."Role 4",
-      "Life Project" = EXCLUDED."Life Project",
-      "House" = EXCLUDED."House",
-      "Level" = EXCLUDED."Level",
-      "Latest Speaking Project" = EXCLUDED."Latest Speaking Project",
-      "Last Time Speaking" = EXCLUDED."Last Time Speaking",
-      "Class" = EXCLUDED."Class",
-      "sessions" = EXCLUDED."sessions",
-      "updated_at" = NOW()
-  `;
-
   const CHUNK_SIZE = 25;
   let processed = 0;
 
@@ -344,45 +303,13 @@ async function runSync() {
     }));
 
     // Process Neon concurrently for chunk
-    if (neonPool) {
-      await Promise.all(chunk.map(async r => {
-        try {
-          await neonPool.query(neonRpSql, [
-            r.id,
-            r.name,
-            r.trainerStr,
-            r.dateStr,
-            r.feedbackStr,
-            r.challengeStr,
-            r.speakingProjectStr,
-            r.role2Str,
-            r.role3Str,
-            r.role4Str,
-            r.lifeProjectStr,
-            r.house,
-            r.level,
-            r.latestSpeakingStr,
-            r.lastTimeSpeakingStr,
-            r.className,
-            r.sessionsJson
-          ]);
-        } catch (e) {
-          // Neon warning ignored for robust execution
-        }
-      }));
-    }
-
     processed += chunk.length;
     if (processed % 100 === 0 || processed === preparedRecords.length) {
       console.log(`[DB Progress] Updated ${processed}/${preparedRecords.length} trainees...`);
     }
   }
 
-  console.log(`[DB] Successfully updated all ${processed} trainee records in database (MySQL & Neon Postgres).`);
-
-  if (neonPool) {
-    await neonPool.end();
-  }
+  console.log(`[DB] Successfully updated all ${processed} trainee records in database (MySQL).`);
 
   // 5. Update Masterfile Portal tab Report Progres
   console.log('[5/5] Updating Masterfile Portal Google Sheet tab Report Progres...');

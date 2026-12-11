@@ -248,11 +248,11 @@ async function handleGiftClaim(req, res) {
         [claimId, profile.ID, rawGiftId, gift.nama, gift.cost, remaining, claimCode]
       );
 
-      // Sekaligus catat mutasi buku kas koin (badge: 'Klaim Hadiah') & redeem request
+      // Sekaligus catat mutasi buku kas koin (badge: 'Klaim Hadiah') & redeem request dengan email asli trainee
       await db.query(
-        `INSERT INTO myby_coin_transactions (id, trainee_id, "Name", title, amount, type, badge)
-         VALUES ($1, $2, $3, $4, $5, 'spend', 'Klaim Hadiah')`,
-        [`tx-${claimId}`, profile.ID, profile.Name, `Klaim Hadiah: ${gift.nama}`, gift.cost]
+        `INSERT INTO myby_coin_transactions (id, trainee_id, "Name", title, amount, type, badge, admin_email, metadata)
+         VALUES ($1, $2, $3, $4, $5, 'spend', 'Klaim Hadiah', $6, $7)`,
+        [`tx-${claimId}`, profile.ID, profile.Name, `Klaim Hadiah: ${gift.nama}`, gift.cost, userEmail || null, JSON.stringify({ email: userEmail, by_user: true })]
       );
       // Ambil cabang trainee
       let branchName = null;

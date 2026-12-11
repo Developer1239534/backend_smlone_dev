@@ -294,46 +294,7 @@ async function run() {
   `;
 
   // Neon Pool
-  let neonPool = null;
-  if (process.env.DATABASE_URL) {
-    try {
-      neonPool = new Pool({
-        connectionString: process.env.DATABASE_URL,
-        ssl: { rejectUnauthorized: false },
-        max: 20
-      });
-    } catch (e) {
-      console.warn('[Neon PG] Error initializing pool:', e.message);
-    }
-  }
-
-  const neonRpSql = `
-    INSERT INTO report_progres (
-      "ID", "Student Name", "Class Trainers", "Date", "Coach Feedback",
-      "Challenge", "Speaking Project", "Role 2", "Role 3", "Role 4",
-      "Life Project", "House", "Level", "Latest Speaking Project",
-      "Last Time Speaking", "Class", "sessions", "updated_at"
-    )
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())
-    ON CONFLICT ("ID") DO UPDATE SET
-      "Student Name" = EXCLUDED."Student Name",
-      "Class Trainers" = EXCLUDED."Class Trainers",
-      "Date" = EXCLUDED."Date",
-      "Coach Feedback" = EXCLUDED."Coach Feedback",
-      "Challenge" = EXCLUDED."Challenge",
-      "Speaking Project" = EXCLUDED."Speaking Project",
-      "Role 2" = EXCLUDED."Role 2",
-      "Role 3" = EXCLUDED."Role 3",
-      "Role 4" = EXCLUDED."Role 4",
-      "Life Project" = EXCLUDED."Life Project",
-      "House" = EXCLUDED."House",
-      "Level" = EXCLUDED."Level",
-      "Latest Speaking Project" = EXCLUDED."Latest Speaking Project",
-      "Last Time Speaking" = EXCLUDED."Last Time Speaking",
-      "Class" = EXCLUDED."Class",
-      "sessions" = EXCLUDED."sessions",
-      "updated_at" = NOW()
-  `;
+  // [Neon retired 2026-12-03] mirror write ke Neon dihapus - MySQL Hostinger satu-satunya sumber data.
 
   const CHUNK_SIZE = 25;
   for (let i = 0; i < preparedRecords.length; i += CHUNK_SIZE) {
@@ -370,31 +331,6 @@ async function run() {
         r.sessionsJson
       ]);
 
-      if (neonPool) {
-        try {
-          await neonPool.query(neonRpSql, [
-            r.id,
-            r.name,
-            r.trainerStr,
-            r.dateStr,
-            r.feedbackStr,
-            r.challengeStr,
-            r.speakingProjectStr,
-            r.role2Str,
-            r.role3Str,
-            r.role4Str,
-            r.lifeProjectStr,
-            r.house,
-            r.level,
-            r.latestSpeakingStr,
-            r.lastTimeSpeakingStr,
-            r.className,
-            r.sessionsJson
-          ]);
-        } catch (e) {
-          // ignore neon error if table difference
-        }
-      }
     }));
     process.stdout.write(`\r[Progress] ${Math.min(i + CHUNK_SIZE, preparedRecords.length)} / ${preparedRecords.length} trainees updated.`);
   }

@@ -273,10 +273,12 @@ async function handleClaimStreak(req, res) {
 
     // 3. Catat Riwayat Transaksi Murni: "Day X Streak"
     const txId = `tx-streak-${Date.now()}`;
-    await db.query(`
-      INSERT INTO myby_coin_transactions (id, trainee_id, "Name", title, amount, type, badge)
-      VALUES ($1, $2, $3, $4, $5, 'earn', 'Streak Reward')
-    `, [txId, profile.ID, profile.Name, `Day ${newStreak} Streak`, bonusCoin]);
+    const streakEmail = profile.Email || profile.email || profile['Parents Email Account'] || '';
+    await db.query(
+      `INSERT INTO myby_coin_transactions (id, trainee_id, "Name", title, amount, type, badge, admin_email, metadata)
+       VALUES ($1, $2, $3, $4, $5, 'earn', 'Streak Reward', $6, $7)`,
+      [txId, profile.ID, profile.Name, `Day ${newStreak} Streak`, bonusCoin, streakEmail || null, JSON.stringify({ email: streakEmail, by_user: true })]
+    );
 
     await db.query('COMMIT');
 

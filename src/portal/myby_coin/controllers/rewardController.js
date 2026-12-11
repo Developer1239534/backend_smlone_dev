@@ -146,12 +146,13 @@ async function handleRedeemReward(req, res) {
       }
     }
 
-    // Catat mutasi spend
+    // Catat mutasi spend dengan menyertakan email trainee yang sah (bukan otomatis sistem)
     const txId = `tx-red-${Date.now()}`;
+    const redeemClaimEmail = req.body.email || profile.Email || profile.email || profile['Parents Email Account'] || '';
     await db.query(`
-      INSERT INTO myby_coin_transactions (id, trainee_id, "Name", title, amount, type, badge)
-      VALUES ($1, $2, $3, $4, $5, 'spend', 'Klaim Hadiah')
-    `, [txId, profile.ID, profile.Name, `Klaim Hadiah: ${reward.title}`, reward.cost]);
+      INSERT INTO myby_coin_transactions (id, trainee_id, "Name", title, amount, type, badge, admin_email, metadata)
+      VALUES ($1, $2, $3, $4, $5, 'spend', 'Klaim Hadiah', $6, $7)
+    `, [txId, profile.ID, profile.Name, `Klaim Hadiah: ${reward.title}`, reward.cost, redeemClaimEmail || null, JSON.stringify({ email: redeemClaimEmail, by_user: true })]);
 
     // Catat pengajuan redeem
     const redeemId = `red-${Date.now()}`;

@@ -1,7 +1,6 @@
 const express = require('express');
 const router = express.Router();
 const mysql = require('../../db/mysqlClient');
-const { Pool } = require('pg');
 require('dotenv').config({ path: '/root/backend_smlone_dev/.env' });
 
 function getCurrentMonthKey() {
@@ -134,26 +133,7 @@ router.post('/submit', async (req, res) => {
     `, [cleanId, traineeName, traineeClass, branchCode, cleanMonth, cleanScore, note || null]);
 
     // Paritas ke Neon PG jika tersedia
-    if (process.env.DATABASE_URL) {
-      try {
-        const pg = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
-        await pg.query(`
-          INSERT INTO monthly_happiness_surveys (
-            trainee_id, nama, kelas, cabang, bulan, hasil, catatan, created_at, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
-          ON CONFLICT (trainee_id, bulan) DO UPDATE SET
-            nama = EXCLUDED.nama,
-            kelas = EXCLUDED.kelas,
-            cabang = EXCLUDED.cabang,
-            hasil = EXCLUDED.hasil,
-            catatan = EXCLUDED.catatan,
-            updated_at = NOW()
-        `, [cleanId, traineeName, traineeClass, branchCode, cleanMonth, cleanScore, note || null]);
-        await pg.end();
-      } catch (pgErr) {
-        console.warn('[HappinessSurvey] Neon sync warning:', pgErr.message);
-      }
-    }
+    // [Neon retired 2026-12-03] mirror write ke Neon dihapus - MySQL Hostinger satu-satunya sumber data.
 
     // ── TANPA REWARD MYBY COIN SAAT SELESAI ──
     const coinsAwarded = 0;
@@ -287,13 +267,7 @@ router.post('/preview/reset', async (req, res) => {
       [traineeId, month]
     );
 
-    if (process.env.DATABASE_URL) {
-      try {
-        const pg = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
-        await pg.query('DELETE FROM monthly_happiness_surveys WHERE trainee_id = $1 AND bulan = $2', [traineeId, month]);
-        await pg.end();
-      } catch {}
-    }
+    // [Neon retired 2026-12-03] mirror write ke Neon dihapus - MySQL Hostinger satu-satunya sumber data.
 
     res.json({
       success: true,
@@ -311,22 +285,10 @@ router.post('/admin/delete', async (req, res) => {
     const { id, trainee_id, bulan } = req.body;
     if (id) {
       await mysql.query('DELETE FROM monthly_happiness_surveys WHERE id = ?', [id]);
-      if (process.env.DATABASE_URL) {
-        try {
-          const pg = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
-          await pg.query('DELETE FROM monthly_happiness_surveys WHERE id = $1', [id]);
-          await pg.end();
-        } catch {}
-      }
+      // [Neon retired 2026-12-03] mirror write ke Neon dihapus - MySQL Hostinger satu-satunya sumber data.
     } else if (trainee_id && bulan) {
       await mysql.query('DELETE FROM monthly_happiness_surveys WHERE trainee_id = ? AND bulan = ?', [trainee_id, bulan]);
-      if (process.env.DATABASE_URL) {
-        try {
-          const pg = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
-          await pg.query('DELETE FROM monthly_happiness_surveys WHERE trainee_id = $1 AND bulan = $2', [trainee_id, bulan]);
-          await pg.end();
-        } catch {}
-      }
+      // [Neon retired 2026-12-03] mirror write ke Neon dihapus - MySQL Hostinger satu-satunya sumber data.
     } else {
       return res.status(400).json({ success: false, message: 'ID atau trainee_id & bulan diperlukan' });
     }

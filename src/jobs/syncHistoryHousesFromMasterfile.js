@@ -132,31 +132,7 @@ async function syncHistoryHousesAndAllegiance() {
   console.log(`   ✅ Selesai memperbarui ${questionsToUpsert.length} pertanyaan di MariaDB questions.`);
 
   // 3. Paritas ke Neon PostgreSQL
-  if (process.env.DATABASE_URL) {
-    console.log('4. Mensinkronkan data ke Neon PostgreSQL...');
-    const pgPool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
-    try {
-      let pgUpdated = 0;
-      for (const rec of records) {
-        await pgPool.query(`
-          INSERT INTO history_houses ("ID", "Name Corrected", "Class Corrected", "House Corrected", "House", updated_at)
-          VALUES ($1, $2, $3, $4, $5, NOW())
-          ON CONFLICT ("ID") DO UPDATE SET
-            "Name Corrected" = EXCLUDED."Name Corrected",
-            "Class Corrected" = EXCLUDED."Class Corrected",
-            "House Corrected" = EXCLUDED."House Corrected",
-            "House" = EXCLUDED."House",
-            updated_at = NOW()
-        `, [rec.id, rec.name, rec.className, rec.houseCorrected, rec.house]);
-        pgUpdated++;
-      }
-      console.log(`   ✅ Selesai memperbarui ${pgUpdated} record di Neon PG history_houses.`);
-    } catch (pgErr) {
-      console.warn('   ⚠️ Warning Neon PG sync:', pgErr.message);
-    } finally {
-      await pgPool.end();
-    }
-  }
+  // [Neon retired 2026-12-03] mirror write ke Neon dihapus - MySQL Hostinger satu-satunya sumber data.
 
   const duration = ((Date.now() - startTime) / 1000).toFixed(2);
   console.log(`🎉 SINKRONISASI HISTORY HOUSES SELESAI SEMPURNA DALAM ${duration} DETIK!`);
