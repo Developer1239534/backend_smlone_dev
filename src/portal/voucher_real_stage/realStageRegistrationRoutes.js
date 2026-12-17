@@ -4,6 +4,7 @@ const db = require('../../db/neonClient');
 const {
   normalizeRegistration,
   formatRegistrationRow,
+  mergeRegistrationUpdate,
 } = require('./realStageRegistration');
 
 /**
@@ -140,6 +141,94 @@ router.get('/registrations/:registrationId', async (req, res) => {
     return res.json({ success: true, data: formatRegistrationRow(result.rows[0]) });
   } catch (err) {
     console.error('[Real Stage Registration] GET detail error:', err.message);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// PUT /registrations/:registrationId — edit dari admin (tanpa mengosongkan field lain)
+router.put('/registrations/:registrationId', async (req, res) => {
+  const registrationId = req.params.registrationId;
+  try {
+    await ensureRegistrationTable();
+
+    const existing = await db.query(
+      'SELECT * FROM realstage_registration WHERE registration_id = $1 LIMIT 1',
+      [registrationId]
+    );
+    if (existing.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Pendaftaran tidak ditemukan.' });
+    }
+
+    let merged;
+    try {
+      merged = mergeRegistrationUpdate(existing.rows[0], req.body, new Date());
+    } catch (err) {
+      return res.status(400).json({ success: false, message: err.message });
+    }
+
+    const payloadJson = JSON.stringify(merged.details);
+    await db.query(
+      `UPDATE realstage_registration SET
+        trainee_name = CASE WHEN $1 <> '' THEN $1 ELSE trainee_name END,
+        id_trainee = CASE WHEN $3 <> '' THEN $3 ELSE id_trainee END,
+        branch = CASE WHEN $5 <> '' THEN $5 ELSE branch END,
+        level = CASE WHEN $7 <> '' THEN $7 ELSE level END,
+        schedule_date = CASE WHEN $9 <> '' THEN $9 ELSE schedule_date END,
+        session = CASE WHEN $11 <> '' THEN $11 ELSE session END,
+        status = CASE WHEN $13 <> '' THEN $13 ELSE status END,
+        submitted_at = CASE WHEN $15 <> '' THEN $15 ELSE submitted_at END,
+        payload = $17
+       WHERE registration_id = $18`,
+      [
+        merged.traineeName, merged.traineeName,
+        merged.idTrainee, merged.idTrainee,
+        merged.branch, merged.branch,
+        merged.level, merged.level,
+        merged.scheduleDate, merged.scheduleDate,
+        merged.session, merged.session,
+        merged.status, merged.status,
+        merged.submittedAt, merged.submittedAt,
+        payloadJson,
+        registrationId,
+      ]
+    );
+
+    const saved = await db.query(
+      'SELECT * FROM realstage_registration WHERE registration_id = $1 LIMIT 1',
+      [registrationId]
+    );
+    return res.json({
+      success: true,
+      message: 'Pendaftaran Real Stage berhasil diperbarui.',
+      data: formatRegistrationRow(saved.rows[0] || existing.rows[0]),
+    });
+  } catch (err) {
+    console.error('[Real Stage Registration] PUT error:', err.message);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// DELETE /registrations/:registrationId — hapus pendaftaran dari admin
+router.delete('/registrations/:registrationId', async (req, res) => {
+  const registrationId = req.params.registrationId;
+  try {
+    await ensureRegistrationTable();
+
+    const result = await db.query(
+      'DELETE FROM realstage_registration WHERE registration_id = $1',
+      [registrationId]
+    );
+    if (!result.affectedRows) {
+      return res.status(404).json({ success: false, message: 'Pendaftaran tidak ditemukan.' });
+    }
+
+    return res.json({
+      success: true,
+      message: 'Pendaftaran Real Stage berhasil dihapus.',
+      data: { registrationId },
+    });
+  } catch (err) {
+    console.error('[Real Stage Registration] DELETE error:', err.message);
     return res.status(500).json({ success: false, message: err.message });
   }
 });

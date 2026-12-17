@@ -35,6 +35,17 @@ function firstDefined(...values) {
   return '';
 }
 
+function nonBlank(...values) {
+  for (const value of values) {
+    if (typeof value === 'string') {
+      if (value.trim() !== '') return value;
+      continue;
+    }
+    if (value !== undefined && value !== null && value !== '') return value;
+  }
+  return '';
+}
+
 function sanitizeValue(value) {
   if (value === null || value === undefined) return undefined;
   if (typeof value === 'boolean' || typeof value === 'number') return value;
@@ -109,14 +120,21 @@ function normalizeRegistration(body = {}, now = new Date()) {
   };
 }
 
-function formatRegistrationRow(row = {}) {
-  let details = {};
+function parseStoredDetails(row = {}) {
+  if (row.details && typeof row.details === 'object' && !Array.isArray(row.details)) {
+    return sanitizeDetails(row.details);
+  }
   try {
     const parsed = JSON.parse(row.payload || '{}');
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) details = parsed;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
   } catch (_) {
-    details = { name: '' };
+    return { name: '' };
   }
+  return {};
+}
+
+function formatRegistrationRow(row = {}) {
+  const details = parseStoredDetails(row);
 
   return {
     registrationId: asString(row.registration_id ?? row.registrationId),
@@ -132,9 +150,44 @@ function formatRegistrationRow(row = {}) {
   };
 }
 
+/**
+ * Merge an admin edit patch into an existing registration without blanking
+ * fields the admin did not touch. Unknown form keys and binary previews are
+ * dropped by sanitizeValue before normalizeRegistration validates the result.
+ */
+function mergeRegistrationUpdate(existing = {}, patch = {}, now = new Date()) {
+  const current = formatRegistrationRow(existing);
+  const incoming = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {};
+  const details = { ...current.details };
+  const patchDetails = incoming.details && typeof incoming.details === 'object' && !Array.isArray(incoming.details)
+    ? incoming.details
+    : {};
+
+  for (const key of REGISTRATION_FORM_KEYS) {
+    if (!(key in patchDetails)) continue;
+    const value = sanitizeValue(patchDetails[key]);
+    if (value === undefined || value === '') continue;
+    details[key] = value;
+  }
+
+  return normalizeRegistration({
+    registrationId: nonBlank(current.registrationId, incoming.registrationId),
+    traineeName: nonBlank(incoming.traineeName, incoming.trainee_name, current.traineeName),
+    idTrainee: nonBlank(incoming.idTrainee, incoming.id_trainee, current.idTrainee),
+    branch: nonBlank(incoming.branch, incoming.cabang, current.branch),
+    level: nonBlank(incoming.level, current.level),
+    scheduleDate: nonBlank(incoming.scheduleDate, incoming.date, current.scheduleDate),
+    session: nonBlank(incoming.session, incoming.sesi, current.session),
+    status: nonBlank(incoming.status, current.status),
+    submittedAt: nonBlank(incoming.submittedAt, incoming.submitted_at, current.submittedAt),
+    details,
+  }, now);
+}
+
 module.exports = {
   REGISTRATION_FORM_KEYS,
   normalizeRegistration,
   formatRegistrationRow,
+  mergeRegistrationUpdate,
   sanitizeDetails,
 };

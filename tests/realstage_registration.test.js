@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {
   normalizeRegistration,
   formatRegistrationRow,
+  mergeRegistrationUpdate,
   REGISTRATION_FORM_KEYS,
 } = require('../src/portal/voucher_real_stage/realStageRegistration');
 
@@ -95,4 +96,39 @@ test('formatRegistrationRow parses stored JSON payload safely', () => {
   assert.equal(formatted.registrationId, 'RS-24012027');
   assert.equal(formatted.details.namaLengkap, 'Account Preview');
   assert.equal(formatRegistrationRow({ ...row, payload: 'not-json' }).details.name, '');
+});
+
+test('mergeRegistrationUpdate keeps existing values when patch fields are blank', () => {
+  const existing = normalizeRegistration(baseBody());
+  const merged = mergeRegistrationUpdate(existing, {
+    traineeName: '   ',
+    branch: '',
+    status: 'Selesai',
+    details: { judulPidato: 'Judul baru', injectedField: 'drop-me' },
+  });
+  assert.equal(merged.registrationId, 'RS-24012027');
+  assert.equal(merged.traineeName, 'Account Preview');
+  assert.equal(merged.branch, 'Cemara Asri');
+  assert.equal(merged.status, 'Selesai');
+  assert.equal(merged.submittedAt, existing.submittedAt);
+  assert.equal(merged.details.judulPidato, 'Judul baru');
+  assert.equal(merged.details.email, 'preview@example.com');
+  assert.equal(merged.details.injectedField, undefined);
+});
+
+test('mergeRegistrationUpdate sanitizes edited file metadata', () => {
+  const existing = normalizeRegistration(baseBody());
+  const merged = mergeRegistrationUpdate(existing, {
+    details: {
+      presentationFile: {
+        name: 'slide-baru.pdf',
+        size: 999,
+        type: 'application/pdf',
+        blob: 'SECRET_BLOB',
+      },
+    },
+  });
+  assert.equal(merged.details.presentationFile.name, 'slide-baru.pdf');
+  assert.equal(merged.details.presentationFile.size, 999);
+  assert.equal(merged.details.presentationFile.blob, undefined);
 });
