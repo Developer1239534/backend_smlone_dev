@@ -14,6 +14,7 @@ const houseAllegianceRoutes = require('./portal/house_allegiance/houseAllegiance
 const historyHousesRoutes = require('./portal/history_houses/historyHousesRoutes');
 const award2025Routes = require('./portal/award_2025/award2025Routes');
 const realStageRoutes = require('./portal/voucher_real_stage/realStageRoutes');
+const realStageRegistrationRoutes = require('./portal/voucher_real_stage/realStageRegistrationRoutes');
 const referralCodeRoutes = require('./portal/referral_code/referralCodeRoutes');
 const referralLinkRoutes = require('./portal/referral_link/referralLinkRoutes');
 const mybyCoinRoutes = require('./portal/myby_coin/mybyCoinRoutes');
@@ -199,6 +200,8 @@ app.use('/api/webhook/voucher-real-stage', realStageRoutes);
 app.use('/api/real-stage', realStageRoutes);
 app.use('/api/webhook/real-stage', realStageRoutes);
 app.use('/api/portal/real-stage', realStageRoutes);
+// Form pendaftaran Real Stage (portal) -> tabel terpisah, dibaca admin
+app.use('/api/portal/realstage', realStageRegistrationRoutes);
 
 // ============================================================
 // 10. Referral Code
