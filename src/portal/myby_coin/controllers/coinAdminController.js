@@ -12,6 +12,7 @@
 
 const db = require('../../../db/neonClient');
 const { ensureMyByCoinTables, getTraineeProfile } = require('../mybyCoinDatabase');
+const { planRedeemTransition, ALLOWED_REDEEM_STATUS } = require('../redeemStatusTransition');
 
 /* ---------------- WALLETS ---------------- */
 
@@ -517,59 +518,91 @@ async function handleAdminGetRedeem(req, res) {
   }
 }
 
-// PUT: update status redeem (pending/approved/rejected/completed) + refund otomatis jika rejected
+// PUT: update status redeem (pending/approved/rejected/completed).
+// Pindah KE rejected = refund koin+stok; pindah DARI rejected = potong koin+stok lagi (tanpa refund ganda).
 async function handleAdminUpdateRedeem(req, res) {
   const { id } = req.params;
+  let conn = null;
   try {
     await ensureMyByCoinTables();
     let { status, notes } = req.body;
     if (status) status = String(status).toLowerCase().trim();
-    const allowed = ['pending', 'approved', 'rejected', 'completed'];
-    if (status && !allowed.includes(status)) {
-      return res.status(400).json({ success: false, message: `Status harus salah satu: ${allowed.join(', ')}` });
+    if (status && !ALLOWED_REDEEM_STATUS.includes(status)) {
+      return res.status(400).json({ success: false, message: `Status harus salah satu: ${ALLOWED_REDEEM_STATUS.join(', ')}` });
     }
-    const check = await db.query('SELECT * FROM myby_redeem_requests WHERE id = $1', [id]);
-    if (check.rows.length === 0) return res.status(404).json({ success: false, message: `Redeem "${id}" tidak ditemukan.` });
-    const prev = check.rows[0];
 
-    await db.query('BEGIN');
-    await db.query(
+    conn = await db.pool.connect();
+    await conn.query('BEGIN');
+
+    // Kunci baris supaya dua admin tidak memproses transisi yang sama bersamaan
+    const check = await conn.query('SELECT * FROM myby_redeem_requests WHERE id = $1 FOR UPDATE', [id]);
+    if (check.rows.length === 0) {
+      await conn.query('ROLLBACK');
+      return res.status(404).json({ success: false, message: `Redeem "${id}" tidak ditemukan.` });
+    }
+    const prev = check.rows[0];
+    const traineeId = prev.trainee_id || prev.ID;
+    const coins = Number(prev.coins_spent || 0);
+    const plan = planRedeemTransition(prev.status, status);
+
+    await conn.query(
       'UPDATE myby_redeem_requests SET status = COALESCE($2, status), notes = COALESCE($3, notes), updated_at = NOW() WHERE id = $1',
       [id, status || null, notes !== undefined ? notes : null]
     );
 
-    const traineeId = prev.trainee_id || prev.ID;
-
-    // Jika admin mengubah status ke 'completed', set scanned_at otomatis jika belum ada
-    if (status === 'completed' && !prev.scanned_at) {
-      await db.query(
+    if (plan.scan === 'set' && !prev.scanned_at) {
+      await conn.query(
         "UPDATE myby_redeem_requests SET scanned_at = NOW(), scanned_by = COALESCE(scanned_by, 'Admin Portal') WHERE id = $1",
         [id]
       );
+    } else if (plan.scan === 'clear') {
+      await conn.query('UPDATE myby_redeem_requests SET scanned_at = NULL, scanned_by = NULL WHERE id = $1', [id]);
     }
 
-    // refund jika berubah ke rejected dari status non-rejected
-    if (status === 'rejected' && prev.status !== 'rejected') {
-      await db.query(
+    const txId = `tx-${plan.coinAction === 'refund' ? 'ref' : 'chg'}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    if (plan.coinAction === 'refund') {
+      await conn.query(
         'UPDATE myby_trainee_wallets SET balance = balance + $2, total_spent = GREATEST(0, total_spent - $2), updated_at = NOW() WHERE "ID" = $1',
-        [traineeId, Number(prev.coins_spent)]
+        [traineeId, coins]
       );
-      await db.query(
-        'UPDATE myby_rewards_catalog SET stock = stock + 1 WHERE id = $1',
-        [prev.reward_id]
-      ).catch(() => {});
-      await db.query(
+      await conn.query('UPDATE myby_rewards_catalog SET stock = stock + 1 WHERE id = $1', [prev.reward_id]).catch(() => {});
+      await conn.query(
         `INSERT INTO myby_coin_transactions (id, trainee_id, "Name", title, amount, type, badge)
          VALUES ($1, $2, $3, $4, $5, 'earn', 'Refund Koin')`,
-        [`tx-ref-${Date.now()}`, traineeId, prev.Name, `Refund: ${prev.reward_title}`, Number(prev.coins_spent)]
+        [txId, traineeId, prev.Name, `Refund: ${prev.reward_title}`, coins]
+      );
+    } else if (plan.coinAction === 'charge') {
+      const w = await conn.query(
+        'UPDATE myby_trainee_wallets SET balance = balance - $2, total_spent = total_spent + $2, updated_at = NOW() WHERE "ID" = $1 AND balance >= $2',
+        [traineeId, coins]
+      );
+      if (!w.affectedRows) {
+        await conn.query('ROLLBACK');
+        return res.status(400).json({ success: false, message: `Saldo trainee tidak cukup untuk mengaktifkan kembali klaim (butuh ${coins} koin).` });
+      }
+      const s = await conn.query('UPDATE myby_rewards_catalog SET stock = stock - 1 WHERE id = $1 AND stock > 0', [prev.reward_id]);
+      if (!s.affectedRows) {
+        const exists = await conn.query('SELECT id FROM myby_rewards_catalog WHERE id = $1 LIMIT 1', [prev.reward_id]);
+        if (exists.rows.length > 0) {
+          await conn.query('ROLLBACK');
+          return res.status(400).json({ success: false, message: 'Stok hadiah habis, klaim tidak bisa diaktifkan kembali.' });
+        }
+      }
+      await conn.query(
+        `INSERT INTO myby_coin_transactions (id, trainee_id, "Name", title, amount, type, badge)
+         VALUES ($1, $2, $3, $4, $5, 'spend', 'Klaim Hadiah')`,
+        [txId, traineeId, prev.Name, `Klaim Diaktifkan Kembali: ${prev.reward_title}`, coins]
       );
     }
-    await db.query('COMMIT');
+
+    await conn.query('COMMIT');
     const returnData = (await db.query('SELECT * FROM myby_redeem_requests WHERE id = $1', [id])).rows[0];
     return res.status(200).json({ success: true, message: 'Status klaim hadiah berhasil diperbarui.', data: returnData });
   } catch (error) {
-    await db.query('ROLLBACK').catch(() => {});
+    if (conn) await conn.query('ROLLBACK').catch(() => {});
     return res.status(500).json({ success: false, message: 'Gagal memperbarui redeem.', error: error.message });
+  } finally {
+    if (conn) conn.release();
   }
 }
 
