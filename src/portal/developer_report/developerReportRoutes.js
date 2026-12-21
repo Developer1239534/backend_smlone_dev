@@ -24,24 +24,21 @@ router.get('/november-stats', async (req, res) => {
     // 1. Total active trainee
     const totalRes = await db.query(`
       SELECT COUNT(*) as total 
-      FROM trainee 
+      FROM profile_trainee 
       WHERE status = 'active'
     `);
     const totalActive = parseInt(totalRes.rows[0]?.total || 0, 10);
 
     // 2. Trainee who accessed portal Nov 1-30
-    // Try to get from credential_portal.last_login or create a tracking table
-    // For now, use credential_portal table (trainee who have credentials are "active users")
-    // Real tracking would be from portal activity log
     const novRes = await db.query(`
-      SELECT COUNT(DISTINCT "ID") as accessed
-      FROM credential_portal
-      WHERE "ID" IN (
-        SELECT "ID" FROM trainee WHERE status = 'active'
+      SELECT COUNT(DISTINCT cp.ID) as accessed
+      FROM credential_portal cp
+      WHERE cp.ID IN (
+        SELECT ID FROM profile_trainee WHERE status = 'active'
       )
-      AND "last_login" IS NOT NULL
-      AND "last_login" >= '2026-11-01'::DATE
-      AND "last_login" < '2026-12-01'::DATE
+      AND cp.last_login IS NOT NULL
+      AND DATE(cp.last_login) >= '2026-11-01'
+      AND DATE(cp.last_login) <= '2026-11-30'
     `);
     const accessedNov = parseInt(novRes.rows[0]?.accessed || 0, 10);
 
@@ -54,14 +51,14 @@ router.get('/november-stats', async (req, res) => {
     const breakdownRes = await db.query(`
       SELECT 
         t.cabang as branch,
-        COUNT(DISTINCT t."ID") as total,
+        COUNT(DISTINCT t.ID) as total,
         COUNT(DISTINCT CASE 
-          WHEN c."last_login" >= '2026-11-01'::DATE 
-          AND c."last_login" < '2026-12-01'::DATE 
-          THEN t."ID" 
+          WHEN DATE(cp.last_login) >= '2026-11-01' 
+          AND DATE(cp.last_login) <= '2026-11-30' 
+          THEN t.ID 
         END) as accessed
-      FROM trainee t
-      LEFT JOIN credential_portal c ON t."ID" = c."ID"
+      FROM profile_trainee t
+      LEFT JOIN credential_portal cp ON t.ID = cp.ID
       WHERE t.status = 'active'
       GROUP BY t.cabang
       ORDER BY branch
