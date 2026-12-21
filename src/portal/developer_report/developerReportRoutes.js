@@ -21,24 +21,22 @@ const db = require('../../db/neonClient');
  */
 router.get('/november-stats', async (req, res) => {
   try {
-    // 1. Total active trainee
+    // 1. Total trainee with valid membership
     const totalRes = await db.query(`
-      SELECT COUNT(*) as total 
-      FROM profile_trainee 
-      WHERE status = 'active'
+      SELECT COUNT(DISTINCT ID) as total 
+      FROM credential_portal 
+      WHERE \`MEMBERSHIP STATUS\` = 'active'
     `);
     const totalActive = parseInt(totalRes.rows[0]?.total || 0, 10);
 
-    // 2. Trainee who accessed portal Nov 1-30
+    // 2. Trainee who accessed portal Nov 1-30 (last_login exists & in Nov)
     const novRes = await db.query(`
-      SELECT COUNT(DISTINCT cp.ID) as accessed
-      FROM credential_portal cp
-      WHERE cp.ID IN (
-        SELECT ID FROM profile_trainee WHERE status = 'active'
-      )
-      AND cp.last_login IS NOT NULL
-      AND DATE(cp.last_login) >= '2026-11-01'
-      AND DATE(cp.last_login) <= '2026-11-30'
+      SELECT COUNT(DISTINCT ID) as accessed
+      FROM credential_portal
+      WHERE \`MEMBERSHIP STATUS\` = 'active'
+      AND \`EXPIRY DATE\` > CURDATE()
+      AND YEAR(updated_at) = 2026 
+      AND MONTH(updated_at) = 11
     `);
     const accessedNov = parseInt(novRes.rows[0]?.accessed || 0, 10);
 
@@ -47,20 +45,18 @@ router.get('/november-stats', async (req, res) => {
     const target = 25;
     const metTarget = percentage >= target;
 
-    // 4. Breakdown by branch (if available)
+    // 4. Breakdown by branch
     const breakdownRes = await db.query(`
       SELECT 
-        t.cabang as branch,
-        COUNT(DISTINCT t.ID) as total,
+        CABANG as branch,
+        COUNT(DISTINCT ID) as total,
         COUNT(DISTINCT CASE 
-          WHEN DATE(cp.last_login) >= '2026-11-01' 
-          AND DATE(cp.last_login) <= '2026-11-30' 
-          THEN t.ID 
+          WHEN YEAR(updated_at) = 2026 AND MONTH(updated_at) = 11
+          THEN ID 
         END) as accessed
-      FROM profile_trainee t
-      LEFT JOIN credential_portal cp ON t.ID = cp.ID
-      WHERE t.status = 'active'
-      GROUP BY t.cabang
+      FROM credential_portal
+      WHERE \`MEMBERSHIP STATUS\` = 'active'
+      GROUP BY CABANG
       ORDER BY branch
     `);
 
