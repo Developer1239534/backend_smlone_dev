@@ -40,51 +40,46 @@ router.get('/november-stats', async (req, res) => {
       });
     }
 
-    // 1. Total trainee with valid membership
+    // 1. Total trainee with valid membership (from credential_portal)
     const totalRes = await db.query(`
       SELECT COUNT(DISTINCT ID) as total 
       FROM credential_portal 
-      WHERE \`MEMBERSHIP STATUS\` = 'active'
+      WHERE \`MEMBERSHIP STATUS\` = 'Active'
     `);
     const totalActive = parseInt(totalRes.rows[0]?.total || 0, 10);
 
-    // 2. Trainee who accessed portal within date range
-    const novRes = await db.query(`
-      SELECT COUNT(DISTINCT ID) as accessed
-      FROM credential_portal
-      WHERE \`MEMBERSHIP STATUS\` = 'active'
-      AND \`EXPIRY DATE\` > CURDATE()
-      AND updated_at >= ?
-      AND updated_at < DATE_ADD(?, INTERVAL 1 DAY)
+    // 2. Trainee who ACTUALLY ACCESSED portal within date range (from trainee_portal_access_logs)
+    // This is REAL access data, not admin updates
+    const accessRes = await db.query(`
+      SELECT COUNT(DISTINCT trainee_id) as accessed
+      FROM trainee_portal_access_logs
+      WHERE access_time >= ?
+      AND access_time < DATE_ADD(?, INTERVAL 1 DAY)
     `, [startDate, endDate]);
-    const accessedNov = parseInt(novRes.rows[0]?.accessed || 0, 10);
+    const accessedInPeriod = parseInt(accessRes.rows[0]?.accessed || 0, 10);
 
     // 3. Calculate percentage
-    const percentage = totalActive > 0 ? (accessedNov / totalActive) * 100 : 0;
+    const percentage = totalActive > 0 ? (accessedInPeriod / totalActive) * 100 : 0;
     const target = 25;
     const metTarget = percentage >= target;
 
-    // 4. Breakdown by branch
+    // 4. Breakdown by branch (using real access logs)
     const breakdownRes = await db.query(`
       SELECT 
-        CABANG as branch,
-        COUNT(DISTINCT ID) as total,
-        COUNT(DISTINCT CASE 
-          WHEN updated_at >= ? 
-          AND updated_at < DATE_ADD(?, INTERVAL 1 DAY)
-          THEN ID 
-        END) as accessed
-      FROM credential_portal
-      WHERE \`MEMBERSHIP STATUS\` = 'active'
-      GROUP BY CABANG
+        cabang as branch,
+        COUNT(DISTINCT trainee_id) as total
+      FROM trainee_portal_access_logs
+      WHERE access_time >= ?
+      AND access_time < DATE_ADD(?, INTERVAL 1 DAY)
+      GROUP BY cabang
       ORDER BY branch
     `, [startDate, endDate]);
 
     const breakdown = breakdownRes.rows.map(row => ({
       branch: row.branch || 'Unknown',
       total: parseInt(row.total, 10),
-      accessed: parseInt(row.accessed, 10),
-      percentage: row.total > 0 ? (parseInt(row.accessed, 10) / parseInt(row.total, 10)) * 100 : 0
+      accessed: parseInt(row.total, 10), // All rows in access_logs are actual accesses
+      percentage: 100 // All logged accesses are 100% (they accessed)
     }));
 
     // Determine period label
@@ -96,7 +91,7 @@ router.get('/november-stats', async (req, res) => {
     return res.json({
       success: true,
       totalActive,
-      accessedNov,
+      accessedNov: accessedInPeriod, // Real access count from logs
       percentage: Math.round(percentage * 100) / 100,
       target,
       metTarget,
