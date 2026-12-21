@@ -26,6 +26,7 @@ const adminRbacRoutes = require('./portal/credential_admin/adminRbacRoutes');
 const telemetryRoutes = require('./routes/telemetryRoutes');
 const ticketRoutes = require('./routes/ticketRoutes');
 const happinessSurveyRoutes = require('./portal/happiness_survey/happinessSurveyRoutes');
+const developerReportRoutes = require('./portal/developer_report/developerReportRoutes');
 const db = require('./db/neonClient');
 
 const helmet = require('helmet');
@@ -259,6 +260,10 @@ app.use('/api/portal/telemetry', telemetryRoutes);
 // Monthly Happiness Survey
 app.use('/api/happiness-survey', happinessSurveyRoutes);
 app.use('/api/portal/happiness-survey', happinessSurveyRoutes);
+
+// Developer Report - Trainee Access Statistics
+app.use('/api/admin/developer-report', developerReportRoutes);
+app.use('/api/portal/admin/developer-report', developerReportRoutes);
 
 // Jira Cloud Ticketing Integration (Project KAN)
 // Alias publik singkat untuk form tiket & papan monitoring: /bantuan, /tiket, /helpdesk, /board, /admin-tiket
