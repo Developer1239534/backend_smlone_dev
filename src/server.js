@@ -101,7 +101,8 @@ app.get(['/api/dashboard-summary/:id', '/api/portal/dashboard-summary/:id'], asy
         `SELECT "Class", "Day", "Time", "Room", "Branch", "ID", "Name", "Level", "HOUSE", "House Role",
           "Trainee Homeroom", "Homeroom kelas", "Trainer", "MEMBERSHIP", "EXPIRY DATE", "FIRST ENROLL",
           "Date of Birth", "Class in School", "Parents Email Account", "Parent WhatsApp Number",
-          "Trainee WhatsApp Number", "School Name", "avatar_url"
+          "Trainee WhatsApp Number", "School Name", "avatar_url",
+          "Trainee Homeroom" AS "Homeroom Trainer"
         FROM profile_trainee WHERE "ID" = $1 LIMIT 1`,
         [cleanId]
       ),
